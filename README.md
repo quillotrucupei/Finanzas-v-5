@@ -1,0 +1,78 @@
+# Finanzas HMI
+
+App personal para registrar gastos desde el iPhone. Los datos viven solo en el teléfono; el día que quieras se pegan en la tabla Movimientos de un libro de Excel (Finanzas_DB) que funciona en Excel en la web, sin macros.
+La página no envía nada a ningún servidor y este repositorio no contiene datos financieros.
+
+## Contenido del repositorio
+
+| Archivo | Para qué |
+|---|---|
+| `index.html` | La app completa: registro, dashboard del mes, vista anual, movimientos y ajustes |
+| `manifest.webmanifest`, `icon-*.png` | Ícono y modo app al agregarla a la pantalla de inicio |
+| `sw.js` | Permite abrir la app sin señal (guarda solo la página, no datos) |
+| `.gitignore` | Evita subir por error el Excel, la configuración, los cierres y los respaldos |
+
+No van en el repositorio: `Finanzas_DB.xlsx`, el CSV de configuración, los archivos de envío y los respaldos. Tienen tus números.
+
+## 1. Publicar en GitHub Pages (una sola vez)
+
+1. En GitHub crea un repositorio público (GitHub Pages gratis requiere público), por ejemplo `finanzas`.
+2. Sube los archivos de esta carpeta a la raíz del repositorio (Add file > Upload files).
+3. Settings > Pages > Build and deployment > Source: "Deploy from a branch". Branch: `main`, carpeta `/ (root)`. Save.
+4. En 1 o 2 minutos la app queda en `https://TU-USUARIO.github.io/finanzas/`.
+
+## 2. Instalar en el iPhone
+
+1. Abre la URL en Safari.
+2. Toca Compartir > "Agregar a pantalla de inicio".
+3. Abre la app desde ese ícono, siempre. El ícono guarda sus datos aparte de la pestaña de Safari, y Safari no borra por inactividad los datos de apps en la pantalla de inicio.
+4. Importa la configuración: el CSV que se descarga de la hoja Config_App de Finanzas_DB (ver sección 5).
+
+## 3. Uso diario
+
+Monto > categoría > subcategoría > check "Compartido con [nombre]" o "Dividido a la mitad" > Guardar.
+Al elegir Compras atípicas o Ingresos irregulares aparecen Tipo, ¿Recurrente? y Comentario / explicación, que alimentan la hoja Atipicos del Excel.
+"Reembolso o descuento" registra el monto restando. La proporción compartida se cambia en Ajustes; cada movimiento guarda la proporción con la que se registró.
+
+## 4. Enviar a Excel (el día que quieras)
+
+No hace falta esperar a fin de mes. Cada movimiento tiene su propio estado: Pendiente, Enviado (con un Lote) o En Excel.
+
+1. App > Movimientos > "Enviar a Excel (archivo)" o "Copiar filas para Excel". Incluye todo lo que no has confirmado, de cualquier mes, y le pone un Lote (ej. L-20261214-081233).
+2. En Excel en la web abre Finanzas_DB, hoja Movimientos, selecciona la celda de la columna A justo debajo de la última fila de la tabla y pega con Ctrl+V (columnas A a O).
+3. Revisa la hoja Control_Cargas: en la fila del lote, Filas y Suma del lote deben ser iguales a lo que dice la app o el archivo del envío, y Con error = 0.
+4. En la app toca "Ya lo pegué en Excel".
+
+Cada fila cae en su mes por su fecha, así que un envío del 3 de enero puede traer días de diciembre y de enero.
+Si envías y no confirmas, el siguiente envío vuelve a incluir esas filas. Si ya estaban pegadas, salen como DUPLICADO (no suma), así que no se cuentan doble y tampoco se pierden.
+Una fila enviada no se edita. Si no la pegaste, "No lo pegué: anular envío" la devuelve a Pendiente. Si ya la pegaste, confírmala y registra un ajuste.
+
+## 5. Configuración (budget, ingreso, categorías)
+
+En Finanzas_DB: hoja Config_App > Archivo > Exportar > Descargar esta hoja como CSV. En la app: Ajustes > Importar configuración (CSV).
+Hazlo al inicio de cada año y cuando cambies budget, ingreso, meta o categorías. El ingreso cambia agregando una fila en la tabla Ingresos ("vigente desde"); el budget de 2027 arranca igual al de 2026 y se cambia escribiendo el monto nuevo en la tabla Budget.
+Excel en la web exporta ese CSV solo en ASCII: usa nombres de categoría sin acentos.
+
+## 6. Trazabilidad
+
+| Dónde | Qué queda registrado |
+|---|---|
+| App, cada movimiento | ID único, fecha, hora de captura, monto del recibo, división, proporción, tipo, comentario |
+| Archivo del envío | Las filas exactas de un Lote, con su suma para cuadrar y un CSV descargable |
+| Finanzas_DB, Control_Cargas | Una fila por Lote: filas, duplicadas, errores y suma, para cuadrar contra la app |
+| Finanzas_DB, Movimientos | Una fila por gasto con su Origen (App o celda del archivo anterior), su Lote y una columna Control |
+| Finanzas_DB, Control_Migracion | Cuadre de cada celda y de cada total mensual del archivo anterior contra lo migrado |
+| Finanzas_DB, Resumen | Fila Cuadre que compara el total de gastos con la suma directa de Movimientos |
+
+## 7. Respaldo
+
+Ajustes > "Exportar respaldo" (la app avisa si pasan más de 7 días). "Restaurar desde respaldo" agrega solo los movimientos que falten (por ID).
+
+## Limitaciones
+
+| Tema | Detalle |
+|---|---|
+| Datos solo en el teléfono | Sin respaldo, se pierden si borras los datos de Safari o cambias de iPhone |
+| Sin sincronización | El iPad o la computadora no ven lo que registras en el iPhone |
+| Pegado en Excel | Si la tabla no se extiende sola al pegar, usa Diseño de tabla > Cambiar tamaño de la tabla. Las fechas en formato AAAA-MM-DD requieren Excel en inglés o español de EE. UU./PR |
+| Lo migrado | No tenía fecha: queda en el día 1 de su mes |

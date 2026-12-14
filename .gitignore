@@ -1,0 +1,8 @@
+# Datos personales: nunca subir al repositorio
+*.xlsx
+*.xlsm
+*.csv
+config_*.json
+FinanzasHMI_*.json
+Cierre_Finanzas_*.html
+Envio_Finanzas_*.html

@@ -97,7 +97,20 @@ header.top .sub{font-size:13px;color:var(--ink-2)}
 .check.disabled{opacity:.45}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .field{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--ink-2)}
-.field input,.field select{border:1px solid var(--line);background:var(--surface-2);border-radius:10px;padding:10px;font-size:16px;color:var(--ink);width:100%;min-width:0}
+.field input,.field select{border:1px solid var(--line);background:var(--surface-2);border-radius:10px;padding:10px;font-size:16px;line-height:1.3;color:var(--ink);width:100%;min-width:0;margin:0;display:block;height:46px}
+/* iOS dibuja el input de fecha con alto y alineacion propios: se normaliza para que quede igual que el resto */
+.field input[type="date"]{-webkit-appearance:none;appearance:none;text-align:left}
+.field input[type="date"]::-webkit-date-and-time-value{text-align:left;margin:0}
+.field input[type="date"]::-webkit-datetime-edit{padding:0}
+.field + .field{margin-top:10px}
+.field input:focus{outline:2px solid var(--accent);outline-offset:-1px}
+/* log de ultimas entradas */
+.log-row{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border:0;border-top:1px solid var(--line);width:100%;background:none;text-align:left;cursor:pointer}
+.lbl + .log-row{border-top:0}
+.log-row .l{min-width:0}
+.log-row .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.log-row .g{font-size:12px;color:var(--ink-2);overflow-wrap:anywhere}
+.log-row .r{text-align:right;flex:none}
 .preview{font-size:13px;color:var(--ink-2);margin:2px 2px 12px;min-height:18px}
 .preview b{color:var(--ink)}
 button.primary{width:100%;border:0;border-radius:14px;background:var(--accent);color:var(--accent-ink);font-size:17px;font-weight:650;padding:15px;cursor:pointer}
@@ -243,14 +256,13 @@ table.t tr.tot td{font-weight:650}
         <datalist id="dl-recur"><option value="No"></option><option value="Sí"></option></datalist>
       </div>
       <div class="card">
-        <div class="two">
-          <label class="field">Fecha<input type="date" id="fecha"></label>
-          <label class="field"><span id="lbl-nota">Comentario (opcional)</span><input id="nota" maxlength="120" autocomplete="off"></label>
-        </div>
+        <label class="field">Fecha<input type="date" id="fecha"></label>
+        <label class="field"><span id="lbl-nota">Comentario (opcional)</span><input id="nota" maxlength="120" autocomplete="off" enterkeyhint="done" placeholder="Ej. Walmart, almuerzo..."></label>
       </div>
       <div class="preview" id="preview"></div>
       <button class="primary" id="btn-save" disabled>Guardar</button>
       <button class="link hidden" id="btn-cancel-edit" style="width:100%;margin-top:8px">Cancelar edición</button>
+      <div class="card" id="log-card" style="margin-top:16px"></div>
     </div>
   </section>
 
@@ -281,7 +293,8 @@ table.t tr.tot td{font-weight:650}
 /* ======================================================================
    Constantes y utilidades
    ====================================================================== */
-const VERSION = '1.2';
+const VERSION = '1.3';
+const LOG_N = 15; // entradas que muestra el log de Registrar
 const STORE_KEY = 'finhmi.v1';
 const DATA_SCHEMA = 'finanzas-hmi-data-v1';
 const CONFIG_SCHEMA = 'finanzas-hmi-config-v1';
@@ -606,6 +619,27 @@ function renderReg(){
   $('#btn-cancel-edit').classList.toggle('hidden', !F.editId);
   $('#btn-save').textContent = F.editId ? 'Guardar cambios' : 'Guardar';
   updatePreview();
+  renderLog();
+}
+/* Log: ultimas entradas capturadas en el telefono, de cualquier mes, ordenadas por hora de captura */
+function renderLog(){
+  const el = $('#log-card');
+  // a igual hora de captura, la que se agrego despues al arreglo es la mas reciente
+  const ult = S.entries.map((e, i) => [e, i]).sort((a, b) => (b[0].creado || '').localeCompare(a[0].creado || '') || b[1] - a[1]).map(x => x[0]).slice(0, LOG_N);
+  if (!ult.length){ el.innerHTML = '<div class="lbl">Últimas entradas</div><div class="small muted">Todavía no has registrado nada.</div>'; return; }
+  const hoy = today();
+  el.innerHTML = '<div class="lbl">Últimas entradas (' + ult.length + ' de ' + S.entries.length + ')</div>' + ult.map(e => {
+    const g = findGroup(e.grupo);
+    const cap = e.creado || '';
+    const cuando = (cap.slice(0, 10) === hoy ? 'hoy' : fechaCorta(cap)) + ' ' + cap.slice(11, 16);
+    const est = e.cargadoEn ? '<span class="badge ok">En Excel</span>' : e.exportadoEn ? '<span class="badge">Enviado</span>' : '<span class="badge pend">Pendiente</span>';
+    return '<button class="log-row" data-id="' + esc(e.id) + '"><div class="l"><div class="t">' + esc(e.sub) + '</div>' +
+      '<div class="g">' + esc(g ? gNombre(g) : e.grupo) + (e.nota ? ' · ' + esc(e.nota) : '') + '</div>' +
+      '<div class="g">Fecha ' + fechaCorta(e.fecha) + ' · entrado ' + esc(cuando) + (e.editado ? ' · editado' : '') + '</div></div>' +
+      '<div class="r"><div class="num' + (e.signo < 0 ? ' t-good' : '') + '" style="font-weight:650">' + (e.signo < 0 ? '-' : '') + fm(e.monto * e.proporcion) + '</div><div class="badges" style="justify-content:flex-end">' + est + '</div></div></button>';
+  }).join('') + '<button class="link" id="log-all" style="width:100%">Ver todos en Movimientos</button>';
+  $$('#log-card .log-row').forEach(b => b.onclick = () => accionesEntrada(b.dataset.id));
+  $('#log-all').onclick = () => { movVista = mkNow(); setTab('mov'); };
 }
 function updatePreview(){
   const m = parseMonto($('#amt').value);

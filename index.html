@@ -111,6 +111,17 @@ header.top .sub{font-size:13px;color:var(--ink-2)}
 .log-row .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .log-row .g{font-size:12px;color:var(--ink-2);overflow-wrap:anywhere}
 .log-row .r{text-align:right;flex:none}
+/* recurrentes */
+.rec-row{display:flex;justify-content:space-between;gap:10px;padding:10px 0 6px;border-top:1px solid var(--line)}
+.lbl + .rec-row{border-top:0}
+.rec-row .l{min-width:0}
+.rec-row .t{font-weight:600}
+.rec-row .g{font-size:12px;color:var(--ink-2);overflow-wrap:anywhere}
+.rec-row .r{text-align:right;flex:none}
+.rec-acts{display:grid;grid-template-columns:2fr 1fr 1fr;gap:6px;padding-bottom:10px}
+.rec-acts button{padding:9px 6px;font-size:14px}
+.rec-acts button.go{background:var(--accent);color:var(--accent-ink)}
+.badge.rec{background:var(--accent-soft);color:var(--accent)}
 .preview{font-size:13px;color:var(--ink-2);margin:2px 2px 12px;min-height:18px}
 .preview b{color:var(--ink)}
 button.primary{width:100%;border:0;border-radius:14px;background:var(--accent);color:var(--accent-ink);font-size:17px;font-weight:650;padding:15px;cursor:pointer}
@@ -229,6 +240,7 @@ table.t tr.tot td{font-weight:650}
   <section class="tab on" id="tab-reg" aria-label="Registrar">
     <div id="onboard" class="hidden"></div>
     <div id="reg-form">
+      <div class="card hidden" id="rec-card"></div>
       <div class="card">
         <label for="amt" class="lbl">Monto del recibo</label>
         <div class="amt-row"><span class="cur">$</span><input id="amt" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="0.00" aria-label="Monto"></div>
@@ -293,7 +305,7 @@ table.t tr.tot td{font-weight:650}
 /* ======================================================================
    Constantes y utilidades
    ====================================================================== */
-const VERSION = '1.3';
+const VERSION = '1.4';
 const LOG_N = 15; // entradas que muestra el log de Registrar
 const STORE_KEY = 'finhmi.v1';
 const DATA_SCHEMA = 'finanzas-hmi-data-v1';
@@ -347,6 +359,7 @@ function parseMonto(str){
 let storageOK = true;
 function blank(){
   return { schema: DATA_SCHEMA, creado: localISO(), config: null, entries: [], cierres: {}, lotes: [],
+           recurrentes: [], recOmitidos: {},
            ajustes: { proporcionPareja: null, ingresoNetoMensual: null, metaInversion: null },
            cambios: [], ultimoRespaldo: null, persistSolicitado: false, demo: false };
 }
@@ -377,6 +390,7 @@ const PARAMS = {
   ingresoNetoMensual: 'Ingreso neto mensual',
   metaInversion: 'Meta de inversión mensual',
   configuracion: 'Configuración importada',
+  recurrente: 'Gasto recurrente',
   restauracion: 'Restauración de respaldo'
 };
 function param(name){
@@ -619,6 +633,7 @@ function renderReg(){
   $('#btn-cancel-edit').classList.toggle('hidden', !F.editId);
   $('#btn-save').textContent = F.editId ? 'Guardar cambios' : 'Guardar';
   updatePreview();
+  renderRecPend();
   renderLog();
 }
 /* Log: ultimas entradas capturadas en el telefono, de cualquier mes, ordenadas por hora de captura */
@@ -632,7 +647,7 @@ function renderLog(){
     const g = findGroup(e.grupo);
     const cap = e.creado || '';
     const cuando = (cap.slice(0, 10) === hoy ? 'hoy' : fechaCorta(cap)) + ' ' + cap.slice(11, 16);
-    const est = e.cargadoEn ? '<span class="badge ok">En Excel</span>' : e.exportadoEn ? '<span class="badge">Enviado</span>' : '<span class="badge pend">Pendiente</span>';
+    const est = (e.recId ? '<span class="badge rec">Recurrente</span>' : '') + (e.cargadoEn ? '<span class="badge ok">En Excel</span>' : e.exportadoEn ? '<span class="badge">Enviado</span>' : '<span class="badge pend">Pendiente</span>');
     return '<button class="log-row" data-id="' + esc(e.id) + '"><div class="l"><div class="t">' + esc(e.sub) + '</div>' +
       '<div class="g">' + esc(g ? gNombre(g) : e.grupo) + (e.nota ? ' · ' + esc(e.nota) : '') + '</div>' +
       '<div class="g">Fecha ' + fechaCorta(e.fecha) + ' · entrado ' + esc(cuando) + (e.editado ? ' · editado' : '') + '</div></div>' +
@@ -673,9 +688,10 @@ $('#btn-save').addEventListener('click', () => {
   const fecha = $('#fecha').value;
   const nota = $('#nota').value.trim().slice(0, 120);
   const tipo = g.detalleExtra ? $('#tipo').value.trim().slice(0, 40) : '';
-  const recurrente = g.detalleExtra ? $('#recurrente').value.trim().slice(0, 60) : '';
+  let recurrente = g.detalleExtra ? $('#recurrente').value.trim().slice(0, 60) : '';
   if (F.editId){
     const old = S.entries.find(x => x.id === F.editId);
+    if (old && old.recId && !g.detalleExtra) recurrente = old.recurrente || ''; // conserva la marca del recurrente
     if (!old || old.cargadoEn){ toast('Esta entrada ya está cargada en Excel y no se puede editar'); resetForm(); renderReg(); return; }
     if (old.exportadoEn){ toast('Esta entrada ya se envió a Excel (' + (old.lote || '') + '). Confirma o anula el envío primero.'); resetForm(); renderReg(); return; }
     Object.assign(old, { fecha, grupo: g.excel, sub: F.sub, monto, signo: $('#neg').checked ? -1 : 1, division: div, proporcion: prop, nota, tipo, recurrente, editado: localISO() });
@@ -700,6 +716,214 @@ function editarEntrada(id){
   $('#fecha').value = e.fecha; $('#nota').value = e.nota || '';
   $('#tipo').value = e.tipo || ''; $('#recurrente').value = e.recurrente || '';
   setTab('reg');
+}
+
+/* ======================================================================
+   GASTOS RECURRENTES
+   Plantillas que se definen en Ajustes. Cada mes la app las propone en Registrar
+   como "por confirmar". Al confirmar se crea un movimiento normal (Origen App) que
+   guarda recId y recMes, y en la columna Recurrente de Excel va "Sí (R-XXXX)".
+   Un mes queda resuelto para una plantilla si ya hay un movimiento con su recId y
+   ese recMes, o si se omitió. Así no se duplica: si borras ese movimiento, vuelve
+   a quedar por confirmar.
+   ====================================================================== */
+const REC_MESES_ATRAS = 2; // si un mes quedo sin resolver, se sigue proponiendo hasta 2 meses despues
+const DIV_TXT = { mio: 'Solo mío', pareja: 'Compartido', mitad: 'Mitad' };
+function recNuevoId(){
+  const usados = new Set((S.recurrentes || []).map(r => r.id));
+  let id;
+  do { const b = new Uint8Array(4); crypto.getRandomValues(b); id = 'R-' + [...b].map(x => (x % 36).toString(36)).join('').toUpperCase(); } while (usados.has(id));
+  return id;
+}
+function recDia(r, mk){ return Math.min(Math.max(1, r.dia | 0), daysIn(mk)); }
+function recFecha(r, mk){ return mk + '-' + pad(recDia(r, mk)); }
+function recEntrada(r, mk){ return S.entries.find(e => e.recId === r.id && e.recMes === mk); }
+function recKey(r, mk){ return r.id + '|' + mk; }
+function recValida(r){ const g = findGroup(r.grupo); return !!(g && g.subcategorias.some(s => s.excel === r.sub)); }
+function recDivision(r){ const g = findGroup(r.grupo); return g && g.tipo === 'gasto' ? (r.division || 'mio') : 'mio'; }
+function recPendientes(){
+  const now = mkNow(), desdeMin = shiftMk(now, -REC_MESES_ATRAS), out = [];
+  for (const r of S.recurrentes || []){
+    if (!r.activo) continue;
+    for (let mk = r.desde > desdeMin ? r.desde : desdeMin; mk <= now; mk = shiftMk(mk, 1)){
+      if (recEntrada(r, mk) || S.recOmitidos[recKey(r, mk)]) continue;
+      out.push({ r, mk, fecha: recFecha(r, mk) });
+    }
+  }
+  return out.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.r.nombre.localeCompare(b.r.nombre));
+}
+/* Movimientos del mismo mes y subcategoria registrados a mano (sin plantilla): posible duplicado */
+function recPosiblesDup(r, mk){ return S.entries.filter(e => !e.recId && mkOf(e.fecha) === mk && e.grupo === r.grupo && e.sub === r.sub); }
+function recConfirmar(r, mk, ov){
+  ov = ov || {};
+  if (!recValida(r)){ toast('La subcategoría de "' + r.nombre + '" no existe en la configuración. Corrígela en Ajustes.'); return null; }
+  const div = recDivision(r), prop = propDe(div);
+  if (prop == null){ toast('Define la proporción compartida en Ajustes'); return null; }
+  const monto = ov.monto != null ? ov.monto : r.monto;
+  const e = { id: newId(), fecha: ov.fecha || recFecha(r, mk), creado: localISO(), grupo: r.grupo, sub: r.sub, monto,
+              signo: 1, division: div, proporcion: prop, nota: (r.nombre + (ov.nota ? ' · ' + ov.nota : '')).slice(0, 120),
+              tipo: '', recurrente: 'Sí (' + r.id + ')', recId: r.id, recMes: mk };
+  if (monto !== r.monto) e.recMontoPlantilla = r.monto; // trazabilidad: se confirmo con otro monto
+  S.entries.push(e);
+  return e;
+}
+function deshacerRec(ids, msg){
+  return () => { S.entries = S.entries.filter(x => !ids.includes(x.id)); save(); render(); toast(msg); };
+}
+function renderRecPend(){
+  const el = $('#rec-card');
+  const P = (S.config && !F.editId) ? recPendientes() : [];
+  el.classList.toggle('hidden', !P.length);
+  if (!P.length){ el.innerHTML = ''; return; }
+  const hoy = today();
+  const parteDe = x => { const p = propDe(recDivision(x.r)); return p == null ? null : x.r.monto * p; };
+  const tot = P.reduce((a, x) => a + (parteDe(x) || 0), 0);
+  el.innerHTML = '<div class="lbl">Recurrentes por confirmar (' + P.length + ' · tu parte ' + fm(tot) + ')</div>' + P.map((x, i) => {
+    const g = findGroup(x.r.grupo), dup = recPosiblesDup(x.r, x.mk), pt = parteDe(x), div = recDivision(x.r);
+    const cuando = x.fecha < hoy ? 'vencía ' + fechaCorta(x.fecha) : x.fecha === hoy ? 'vence hoy' : 'vence ' + fechaCorta(x.fecha);
+    return '<div class="rec-row"><div class="l"><div class="t">' + esc(x.r.nombre) + '</div>' +
+      '<div class="g">' + esc(g ? gNombre(g) : x.r.grupo) + ' › ' + esc(x.r.sub) + ' · ' + esc(DIV_TXT[div]) + '</div>' +
+      '<div class="g">' + esc(mkLabel(x.mk)) + ' · ' + esc(cuando) + '</div>' +
+      (!recValida(x.r) ? '<div class="g t-crit">La subcategoría no existe en la configuración: corrígela en Ajustes.</div>' : '') +
+      (dup.length ? '<div class="g t-warn">Ya registraste ' + dup.length + ' en ' + esc(x.r.sub) + ' este mes (' + dup.map(e => fm(parte(e))).join(', ') + '). Si es el mismo pago, toca Omitir.</div>' : '') +
+      '</div><div class="r"><div class="num" style="font-weight:650">' + (pt != null ? fm(pt) : '-') + '</div>' + (div !== 'mio' ? '<div class="tiny muted">de ' + fm(x.r.monto) + '</div>' : '') + '</div></div>' +
+      '<div class="rec-acts"><button class="sec go" data-ok="' + i + '">Confirmar</button><button class="sec" data-ed="' + i + '">Editar</button><button class="sec" data-om="' + i + '">Omitir</button></div>';
+  }).join('') + (P.length > 1 ? '<button class="sec full" id="rec-all">Confirmar todos (' + P.length + ')</button>' : '');
+  $$('#rec-card [data-ok]').forEach(b => b.onclick = () => {
+    const x = P[+b.dataset.ok], e = recConfirmar(x.r, x.mk); if (!e) return;
+    if (!save()){ S.entries.pop(); return; }
+    requestPersist(); render();
+    toast(x.r.nombre + ' ' + fm(parte(e)) + ' registrado', 'Deshacer', deshacerRec([e.id], 'Vuelve a quedar por confirmar'));
+  });
+  $$('#rec-card [data-ed]').forEach(b => b.onclick = () => recEditarPend(P[+b.dataset.ed]));
+  $$('#rec-card [data-om]').forEach(b => b.onclick = () => {
+    const x = P[+b.dataset.om], k = recKey(x.r, x.mk);
+    S.recOmitidos[k] = localISO();
+    S.cambios.push({ fecha: localISO(), parametro: 'recurrente', antes: x.r.id + ' ' + x.r.nombre + ' ' + mkLabel(x.mk), despues: 'Omitido ese mes' });
+    save(); render();
+    toast(x.r.nombre + ' omitido en ' + mkLabel(x.mk), 'Deshacer', () => {
+      delete S.recOmitidos[k];
+      S.cambios.push({ fecha: localISO(), parametro: 'recurrente', antes: x.r.id + ' ' + x.r.nombre + ' ' + mkLabel(x.mk), despues: 'Omisión deshecha' });
+      save(); render();
+    });
+  });
+  const ba = $('#rec-all');
+  if (ba) ba.onclick = () => confirmar('Confirmar todos', P.length + ' recurrentes, tu parte ' + fm(tot) + '. Cada uno queda con la fecha de su día del mes.', 'Confirmar', () => {
+    const ids = [];
+    for (const x of P){ const e = recConfirmar(x.r, x.mk); if (e) ids.push(e.id); }
+    if (!ids.length) return;
+    if (!save()){ S.entries = S.entries.filter(x => !ids.includes(x.id)); return; }
+    requestPersist(); render();
+    toast(ids.length + ' recurrente(s) registrados', 'Deshacer', deshacerRec(ids, 'Vuelven a quedar por confirmar'));
+  });
+}
+/* Confirmar con otro monto, fecha o comentario solo este mes (la plantilla no cambia) */
+function recEditarPend(x){
+  sheet('<h3>' + esc(x.r.nombre) + ' · ' + esc(mkLabel(x.mk)) + '</h3><p class="small muted" style="margin-top:0">Cambia solo este mes. La plantilla sigue igual; para cambiarla ve a Ajustes.</p>' +
+    '<div class="two"><label class="field">Monto del recibo<input id="rp-monto" inputmode="decimal" value="' + numStr(x.r.monto, 2) + '"></label>' +
+    '<label class="field">Fecha<input type="date" id="rp-fecha" value="' + x.fecha + '"></label></div>' +
+    '<label class="field" style="margin-top:10px">Comentario adicional (opcional)<input id="rp-nota" maxlength="60" autocomplete="off"></label>' +
+    '<div class="acts"><button class="go" data-ok>Confirmar</button><button data-x>Cancelar</button></div>',
+    el => {
+      $('[data-x]', el).onclick = closeSheet;
+      $('[data-ok]', el).onclick = () => {
+        const monto = parseMonto($('#rp-monto', el).value), fecha = $('#rp-fecha', el).value;
+        if (!(monto > 0)){ toast('Revisa el monto'); return; }
+        if (!fecha){ toast('Falta la fecha'); return; }
+        const e = recConfirmar(x.r, x.mk, { monto, fecha, nota: $('#rp-nota', el).value.trim() }); if (!e) return;
+        if (!save()){ S.entries.pop(); return; }
+        closeSheet(); requestPersist(); render();
+        toast(x.r.nombre + ' ' + fm(parte(e)) + ' registrado', 'Deshacer', deshacerRec([e.id], 'Vuelve a quedar por confirmar'));
+      };
+    });
+}
+function recResumen(r){
+  return r.id + ' ' + r.nombre + ': ' + grupoExcel(r.grupo) + ' / ' + r.sub + ', ' + fm(r.monto) + ', ' + DIV_TXT[r.division || 'mio'] + ', día ' + r.dia + (r.activo ? '' : ', pausado');
+}
+function recCardAj(){
+  const L = S.recurrentes || [];
+  const total = L.filter(r => r.activo).reduce((a, r) => { const p = propDe(recDivision(r)); return a + (p == null ? 0 : r.monto * p); }, 0);
+  return '<div class="card"><div class="lbl">Gastos recurrentes</div>' +
+    '<p class="small muted" style="margin-top:0">Renta, servicios, suscripciones... Cada mes aparecen en Registrar para confirmarlos con un toque. Se registran como un movimiento normal y en Excel llevan su código en la columna Recurrente.</p>' +
+    (L.length ? L.map((r, i) => {
+      const g = findGroup(r.grupo);
+      return '<button class="log-row" data-rec="' + i + '"><div class="l"><div class="t">' + esc(r.nombre) + (r.activo ? '' : ' <span class="badge">Pausado</span>') + '</div>' +
+        '<div class="g">' + esc(g ? gNombre(g) : r.grupo) + ' › ' + esc(r.sub) + ' · ' + esc(DIV_TXT[recDivision(r)]) + ' · día ' + r.dia + '</div>' +
+        '<div class="g">' + esc(r.id) + ' · desde ' + esc(mkLabel(r.desde)) + (!recValida(r) ? ' · <span class="t-crit">subcategoría no existe</span>' : '') + '</div></div>' +
+        '<div class="r num" style="font-weight:650">' + fm(r.monto) + '</div></button>';
+    }).join('') + '<div class="kv"><span>Tu parte mensual (activos)</span><span class="v num">' + fm(total) + '</span></div>'
+    : '<div class="small muted">Aún no tienes recurrentes.</div>') +
+    '<button class="sec full" id="rec-add">Agregar recurrente</button></div>';
+}
+function bindRecAj(){
+  const a = $('#rec-add'); if (a) a.onclick = () => recEditor(null);
+  $$('#tab-aj [data-rec]').forEach(b => b.onclick = () => recEditor(S.recurrentes[+b.dataset.rec]));
+}
+function recEditor(r){
+  const nuevo = !r;
+  const v = r || { nombre: '', grupo: (grupos()[0] || {}).excel, sub: '', monto: null, division: 'mio', dia: 1, activo: true };
+  const opG = grupos().map(g => '<option value="' + esc(g.excel) + '"' + (g.excel === v.grupo ? ' selected' : '') + '>' + esc(gNombre(g)) + '</option>').join('');
+  sheet('<h3>' + (nuevo ? 'Nuevo recurrente' : esc(r.nombre) + ' <span class="muted small">' + esc(r.id) + '</span>') + '</h3>' +
+    '<label class="field">Descripción<input id="re-nom" maxlength="40" autocomplete="off" placeholder="Renta, Internet, Netflix..." value="' + esc(v.nombre) + '"></label>' +
+    '<div class="two" style="margin-top:10px"><label class="field">Categoría<select id="re-g">' + opG + '</select></label>' +
+    '<label class="field">Subcategoría<select id="re-s"></select></label></div>' +
+    '<div class="two" style="margin-top:10px"><label class="field">Monto del recibo<input id="re-monto" inputmode="decimal" value="' + (v.monto != null ? numStr(v.monto, 2) : '') + '" placeholder="0.00"></label>' +
+    '<label class="field">Día del mes<input id="re-dia" inputmode="numeric" value="' + v.dia + '"></label></div>' +
+    '<label class="field" id="re-div-row" style="margin-top:10px">División<select id="re-div">' +
+      ['mio', 'pareja', 'mitad'].map(d => '<option value="' + d + '"' + (d === (v.division || 'mio') ? ' selected' : '') + '>' + (d === 'pareja' ? 'Compartido con ' + esc(nombrePareja()) : DIV_TXT[d]) + '</option>').join('') + '</select></label>' +
+    '<label class="check"><input type="checkbox" id="re-act"' + (v.activo ? ' checked' : '') + '><span>Activo <span class="hint">Si lo pausas, deja de proponerse</span></span></label>' +
+    '<div class="tiny muted" id="re-prev"></div>' +
+    '<div class="acts"><button class="go" data-ok>' + (nuevo ? 'Agregar' : 'Guardar cambios') + '</button>' + (nuevo ? '' : '<button class="danger" data-del>Eliminar plantilla</button>') + '<button data-x>Cancelar</button></div>',
+    el => {
+      const fillSubs = () => {
+        const g = findGroup($('#re-g', el).value);
+        const subs = g ? g.subcategorias.filter(s => subActiva(s) || s.excel === v.sub) : [];
+        $('#re-s', el).innerHTML = subs.map(s => '<option' + (s.excel === v.sub ? ' selected' : '') + '>' + esc(s.excel) + '</option>').join('');
+        $('#re-div-row', el).classList.toggle('hidden', !g || g.tipo !== 'gasto');
+        prev();
+      };
+      const prev = () => {
+        const m = parseMonto($('#re-monto', el).value), g = findGroup($('#re-g', el).value);
+        const div = g && g.tipo === 'gasto' ? $('#re-div', el).value : 'mio', p = propDe(div);
+        $('#re-prev', el).textContent = m > 0 && p != null ? 'Tu parte cada mes: ' + fm(m * p) + (nuevo ? '. Se propone desde ' + mkLabel(mkNow()) + '.' : '') : '';
+      };
+      $('#re-g', el).onchange = fillSubs; $('#re-monto', el).oninput = prev; $('#re-div', el).onchange = prev;
+      fillSubs();
+      $('[data-x]', el).onclick = closeSheet;
+      $('[data-ok]', el).onclick = () => {
+        const nombre = $('#re-nom', el).value.trim().replace(/[\t\r\n]+/g, ' ').slice(0, 40);
+        const grupo = $('#re-g', el).value, sub = $('#re-s', el).value, g = findGroup(grupo);
+        const monto = parseMonto($('#re-monto', el).value), dia = parseInt($('#re-dia', el).value, 10);
+        const division = g && g.tipo === 'gasto' ? $('#re-div', el).value : 'mio';
+        if (!nombre){ toast('Escribe una descripción'); return; }
+        if (!g || !sub){ toast('Elige categoría y subcategoría'); return; }
+        if (!(monto > 0)){ toast('Revisa el monto'); return; }
+        if (!(dia >= 1 && dia <= 31)){ toast('El día debe estar entre 1 y 31'); return; }
+        if (division === 'pareja' && param('proporcionPareja') == null){ toast('Define la proporción compartida en Ajustes'); return; }
+        const datos = { nombre, grupo, sub, monto, division, dia, activo: $('#re-act', el).checked };
+        if (nuevo){
+          const n = Object.assign({ id: recNuevoId(), creado: localISO(), desde: mkNow() }, datos);
+          (S.recurrentes = S.recurrentes || []).push(n);
+          S.cambios.push({ fecha: localISO(), parametro: 'recurrente', antes: null, despues: recResumen(n) });
+        } else {
+          const antes = recResumen(r);
+          Object.assign(r, datos, { modificado: localISO() });
+          if (antes === recResumen(r)){ closeSheet(); toast('Sin cambios'); return; }
+          S.cambios.push({ fecha: localISO(), parametro: 'recurrente', antes, despues: recResumen(r) });
+        }
+        save(); closeSheet(); render(); toast(nuevo ? 'Recurrente agregado. Míralo en Registrar.' : 'Recurrente actualizado');
+      };
+      const bd = $('[data-del]', el);
+      if (bd) bd.onclick = () => {
+        const usados = S.entries.filter(e => e.recId === r.id).length;
+        closeSheet();
+        confirmar('Eliminar plantilla', esc(r.nombre) + ' deja de proponerse. ' + (usados ? 'Los ' + usados + ' movimientos ya registrados se quedan como están (con su código ' + esc(r.id) + ').' : '') + ' Si solo quieres detenerlo un tiempo, mejor páusalo.', 'Eliminar', () => {
+          S.recurrentes = S.recurrentes.filter(x => x.id !== r.id);
+          S.cambios.push({ fecha: localISO(), parametro: 'recurrente', antes: recResumen(r), despues: 'Eliminado' });
+          save(); render(); toast('Plantilla eliminada');
+        }, true);
+      };
+    });
 }
 
 function renderOnboard(){
@@ -988,6 +1212,7 @@ function renderMov(){
     if (e.division === 'pareja') b.push('<span class="badge">Con ' + esc(nombrePareja()) + ' · tu ' + fp(e.proporcion) + '</span>');
     if (e.division === 'mitad') b.push('<span class="badge">Mitad</span>');
     if (e.signo < 0) b.push('<span class="badge">Reembolso</span>');
+    if (e.recId) b.push('<span class="badge rec">Recurrente ' + esc(e.recId) + '</span>');
     b.push(e.cargadoEn ? '<span class="badge ok">En Excel</span>' : e.exportadoEn ? '<span class="badge">Enviado</span>' : '<span class="badge pend">Pendiente</span>');
     h += '<button class="mov" data-id="' + esc(e.id) + '"><div class="l"><div class="t">' + esc(e.sub) + '</div><div class="g">' + esc(g ? gNombre(g) : e.grupo) + (e.tipo ? ' · ' + esc(e.tipo) : '') + (e.nota ? ' · ' + esc(e.nota) : '') + '</div><div class="badges">' + b.join('') + '</div></div>' +
          '<div class="r"><div class="amt ' + (e.signo < 0 ? 'neg' : '') + '">' + (e.signo < 0 ? '-' : '') + fm(e.monto * e.proporcion) + '</div>' + (e.proporcion !== 1 ? '<div class="tiny muted">de ' + fm(e.monto) + '</div>' : '') + '</div></button>';
@@ -1009,6 +1234,7 @@ function accionesEntrada(id){
     (e.tipo ? '<div class="kv"><span>Tipo</span><span class="v">' + esc(e.tipo) + '</span></div>' : '') +
     (e.nota ? '<div class="kv"><span>Comentario</span><span class="v">' + esc(e.nota) + '</span></div>' : '') +
     (e.recurrente ? '<div class="kv"><span>Recurrente</span><span class="v">' + esc(e.recurrente) + '</span></div>' : '') +
+    (e.recId ? '<div class="kv"><span>Plantilla / mes</span><span class="v">' + esc(e.recId + ' · ' + mkLabel(e.recMes)) + (e.recMontoPlantilla != null ? '<span class="src">Monto de la plantilla ' + fm(e.recMontoPlantilla) + '</span>' : '') + '</span></div>' : '') +
     '<div class="kv"><span>Capturado</span><span class="v">' + esc(e.creado.replace('T', ' ')) + '</span></div>' +
     '<div class="kv"><span>ID</span><span class="v tiny">' + esc(e.id) + '</span></div>' +
     (e.lote ? '<div class="kv"><span>Lote</span><span class="v tiny">' + esc(e.lote) + '</span></div>' : '');
@@ -1189,6 +1415,7 @@ function renderAj(){
        '<label class="field">Parte de ' + esc(nombrePareja()) + '<input disabled value="' + (p != null ? ((1 - p) * 100).toFixed(2) + '%' : '-') + '"></label></div>' +
        '<div class="tiny muted" style="margin-top:6px">Fuente: ' + esc(paramFuente('proporcionPareja')) + '</div>' +
        '<button class="sec full" id="aj-prop-save">Guardar proporción</button></div>';
+  if (S.config) h += recCardAj();
   if (esV2()){
     h += '<div class="card"><div class="lbl">Ingreso e inversión (desde el Excel)</div>' +
          '<div class="kv"><span>Ingreso neto de ' + esc(mkLabel(mkNow())) + '</span><span class="v">' + (ingresoMes(mkNow()) != null ? fm(ingresoMes(mkNow())) : '-') + '</span></div>' +
@@ -1252,6 +1479,7 @@ function renderAj(){
     if (b !== param('metaInversion')){ setParam('metaInversion', b, true); n++; }
     if (n){ save(); render(); toast('Guardado'); } else toast('Sin cambios');
   };
+  bindRecAj();
   $('#aj-resp').onclick = exportarRespaldo;
   $('#aj-rest').onclick = () => pickFile(restaurarRespaldoArchivo);
   $('#aj-cfg').onclick = () => pickFile(importarConfigArchivo);
@@ -1428,6 +1656,9 @@ function restaurarRespaldo(o){
       const lids = new Set((S.lotes || []).map(l => l.id));
       S.lotes = (S.lotes || []).concat((d.lotes || []).filter(l => !lids.has(l.id))).sort((a, b) => a.creado.localeCompare(b.creado));
       if (!S.config && d.config) S.config = d.config;
+      const rids = new Set((S.recurrentes || []).map(r => r.id));
+      S.recurrentes = (S.recurrentes || []).concat((d.recurrentes || []).filter(r => !rids.has(r.id)));
+      S.recOmitidos = Object.assign({}, d.recOmitidos || {}, S.recOmitidos || {});
     }
     S.cambios.push({ fecha: localISO(), parametro: 'restauracion', antes: null, despues: 'Respaldo ' + o.exportado });
     save(); render(); toast('Respaldo restaurado');
@@ -1474,7 +1705,19 @@ function cargarDemo(){
     if (last >= 15) add(mk, 15, 'Inversiones', 'Retiro', 150, 'mio');
     if (last >= 20) add(mk, 20, 'Ingresos irregulares', 'Dividendos', 30 + rnd() * 20, 'mio');
   }
-  S = blank(); S.demo = true; S.config = cfg; S.entries = entries; S.ultimoRespaldo = localISO();
+  // Recurrentes de ejemplo: renta y pago del carro ya confirmados cada mes; seguro e internet por confirmar
+  const desde = shiftMk(now, -3);
+  const recs = [
+    { id: 'R-RENT', nombre: 'Renta', grupo: 'Vivienda:', sub: 'Renta', monto: 1500, division: 'pareja', dia: 1, activo: true, creado: localISO(), desde },
+    { id: 'R-CARR', nombre: 'Pago carro', grupo: 'Transporte:', sub: 'Pago carro', monto: 350, division: 'mio', dia: 1, activo: true, creado: localISO(), desde },
+    { id: 'R-SEGU', nombre: 'Seguro del carro', grupo: 'Transporte:', sub: 'Seguro', monto: 50, division: 'mio', dia: 10, activo: true, creado: localISO(), desde: now },
+    { id: 'R-INTE', nombre: 'Internet', grupo: 'Vivienda:', sub: 'Utilidades', monto: 60, division: 'pareja', dia: 20, activo: true, creado: localISO(), desde: now }
+  ];
+  for (const e of entries){
+    const r = recs.find(x => x.dia === 1 && x.grupo === e.grupo && x.sub === e.sub && e.fecha.endsWith('-01'));
+    if (r) Object.assign(e, { recId: r.id, recMes: mkOf(e.fecha), recurrente: 'Sí (' + r.id + ')', nota: r.nombre });
+  }
+  S = blank(); S.demo = true; S.config = cfg; S.entries = entries; S.recurrentes = recs; S.ultimoRespaldo = localISO();
   save(); resetForm(); setTab('mes'); toast('Demo cargado con datos ficticios');
 }
 function salirDemo(){

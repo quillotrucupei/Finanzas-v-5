@@ -36,7 +36,7 @@ Al elegir Compras atípicas o Ingresos irregulares aparecen Tipo, ¿Recurrente? 
 
 ### Gastos recurrentes
 
-Renta, servicios, suscripciones y cualquier pago fijo se definen una vez en Ajustes > Gastos recurrentes: descripción, categoría, subcategoría, monto, división y día del mes.
+Renta, servicios, suscripciones y cualquier pago fijo se definen una vez en Ajustes > Gastos recurrentes: descripción, categoría, subcategoría, monto, división, día del mes, frecuencia (mensual, cada 2 meses, trimestral, cada 4 meses, semestral o anual) y primer mes.
 Desde el mes en que lo creas, cada mes aparecen arriba en Registrar como "Recurrentes por confirmar". Opciones por cada uno:
 
 - **Confirmar**: crea un movimiento normal con la fecha de su día del mes (si el mes es más corto, el último día).

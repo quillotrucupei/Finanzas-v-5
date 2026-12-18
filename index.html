@@ -99,7 +99,7 @@ header.top .sub{font-size:13px;color:var(--ink-2)}
 .field{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--ink-2)}
 .field input,.field select{border:1px solid var(--line);background:var(--surface-2);border-radius:10px;padding:10px;font-size:16px;line-height:1.3;color:var(--ink);width:100%;min-width:0;margin:0;display:block;height:46px}
 /* iOS dibuja el input de fecha con alto y alineacion propios: se normaliza para que quede igual que el resto */
-.field input[type="date"]{-webkit-appearance:none;appearance:none;text-align:left}
+.field input[type="date"],.field input[type="month"]{-webkit-appearance:none;appearance:none;text-align:left}
 .field input[type="date"]::-webkit-date-and-time-value{text-align:left;margin:0}
 .field input[type="date"]::-webkit-datetime-edit{padding:0}
 .field + .field{margin-top:10px}
@@ -727,6 +727,12 @@ function editarEntrada(id){
    ====================================================================== */
 const REC_MESES_ATRAS = 2; // si un mes quedo sin resolver, se sigue proponiendo hasta 2 meses despues
 const DIV_TXT = { mio: 'Solo mío', pareja: 'Compartido', mitad: 'Mitad' };
+const CADA_TXT = { 1: 'Mensual', 2: 'Cada 2 meses', 3: 'Trimestral', 4: 'Cada 4 meses', 6: 'Semestral', 12: 'Anual' };
+function recCada(r){ return CADA_TXT[r.cada] ? +r.cada : 1; }
+function mesesEntre(a, b){ const [ya, ma] = a.split('-').map(Number), [yb, mb] = b.split('-').map(Number); return (yb - ya) * 12 + (mb - ma); }
+/* Toca en el mes mk si han pasado multiplos de "cada" meses desde el primer mes (desde) */
+function recToca(r, mk){ const d = mesesEntre(r.desde, mk); return d >= 0 && d % recCada(r) === 0; }
+function recProximo(r){ let mk = r.desde > mkNow() ? r.desde : mkNow(); while (!recToca(r, mk)) mk = shiftMk(mk, 1); return mk; }
 function recNuevoId(){
   const usados = new Set((S.recurrentes || []).map(r => r.id));
   let id;
@@ -744,7 +750,7 @@ function recPendientes(){
   for (const r of S.recurrentes || []){
     if (!r.activo) continue;
     for (let mk = r.desde > desdeMin ? r.desde : desdeMin; mk <= now; mk = shiftMk(mk, 1)){
-      if (recEntrada(r, mk) || S.recOmitidos[recKey(r, mk)]) continue;
+      if (!recToca(r, mk) || recEntrada(r, mk) || S.recOmitidos[recKey(r, mk)]) continue;
       out.push({ r, mk, fecha: recFecha(r, mk) });
     }
   }
@@ -836,20 +842,21 @@ function recEditarPend(x){
     });
 }
 function recResumen(r){
-  return r.id + ' ' + r.nombre + ': ' + grupoExcel(r.grupo) + ' / ' + r.sub + ', ' + fm(r.monto) + ', ' + DIV_TXT[r.division || 'mio'] + ', día ' + r.dia + (r.activo ? '' : ', pausado');
+  return r.id + ' ' + r.nombre + ': ' + grupoExcel(r.grupo) + ' / ' + r.sub + ', ' + fm(r.monto) + ', ' + DIV_TXT[r.division || 'mio'] + ', día ' + r.dia + ', ' + CADA_TXT[recCada(r)].toLowerCase() + ' desde ' + r.desde + (r.activo ? '' : ', pausado');
 }
 function recCardAj(){
   const L = S.recurrentes || [];
-  const total = L.filter(r => r.activo).reduce((a, r) => { const p = propDe(recDivision(r)); return a + (p == null ? 0 : r.monto * p); }, 0);
+  // equivalente mensual: un trimestral de 300 cuenta 100 al mes
+  const total = L.filter(r => r.activo).reduce((a, r) => { const p = propDe(recDivision(r)); return a + (p == null ? 0 : r.monto * p / recCada(r)); }, 0);
   return '<div class="card"><div class="lbl">Gastos recurrentes</div>' +
     '<p class="small muted" style="margin-top:0">Renta, servicios, suscripciones... Cada mes aparecen en Registrar para confirmarlos con un toque. Se registran como un movimiento normal y en Excel llevan su código en la columna Recurrente.</p>' +
     (L.length ? L.map((r, i) => {
       const g = findGroup(r.grupo);
       return '<button class="log-row" data-rec="' + i + '"><div class="l"><div class="t">' + esc(r.nombre) + (r.activo ? '' : ' <span class="badge">Pausado</span>') + '</div>' +
         '<div class="g">' + esc(g ? gNombre(g) : r.grupo) + ' › ' + esc(r.sub) + ' · ' + esc(DIV_TXT[recDivision(r)]) + ' · día ' + r.dia + '</div>' +
-        '<div class="g">' + esc(r.id) + ' · desde ' + esc(mkLabel(r.desde)) + (!recValida(r) ? ' · <span class="t-crit">subcategoría no existe</span>' : '') + '</div></div>' +
+        '<div class="g">' + esc(CADA_TXT[recCada(r)]) + (r.activo ? ' · próximo ' + esc(mkLabel(recProximo(r))) : '') + ' · ' + esc(r.id) + (!recValida(r) ? ' · <span class="t-crit">subcategoría no existe</span>' : '') + '</div></div>' +
         '<div class="r num" style="font-weight:650">' + fm(r.monto) + '</div></button>';
-    }).join('') + '<div class="kv"><span>Tu parte mensual (activos)</span><span class="v num">' + fm(total) + '</span></div>'
+    }).join('') + '<div class="kv"><span>Tu parte, equivalente mensual (activos)</span><span class="v num">' + fm(total) + '</span></div>'
     : '<div class="small muted">Aún no tienes recurrentes.</div>') +
     '<button class="sec full" id="rec-add">Agregar recurrente</button></div>';
 }
@@ -859,7 +866,7 @@ function bindRecAj(){
 }
 function recEditor(r){
   const nuevo = !r;
-  const v = r || { nombre: '', grupo: (grupos()[0] || {}).excel, sub: '', monto: null, division: 'mio', dia: 1, activo: true };
+  const v = r || { nombre: '', grupo: (grupos()[0] || {}).excel, sub: '', monto: null, division: 'mio', dia: 1, activo: true, cada: 1, desde: mkNow() };
   const opG = grupos().map(g => '<option value="' + esc(g.excel) + '"' + (g.excel === v.grupo ? ' selected' : '') + '>' + esc(gNombre(g)) + '</option>').join('');
   sheet('<h3>' + (nuevo ? 'Nuevo recurrente' : esc(r.nombre) + ' <span class="muted small">' + esc(r.id) + '</span>') + '</h3>' +
     '<label class="field">Descripción<input id="re-nom" maxlength="40" autocomplete="off" placeholder="Renta, Internet, Netflix..." value="' + esc(v.nombre) + '"></label>' +
@@ -867,6 +874,9 @@ function recEditor(r){
     '<label class="field">Subcategoría<select id="re-s"></select></label></div>' +
     '<div class="two" style="margin-top:10px"><label class="field">Monto del recibo<input id="re-monto" inputmode="decimal" value="' + (v.monto != null ? numStr(v.monto, 2) : '') + '" placeholder="0.00"></label>' +
     '<label class="field">Día del mes<input id="re-dia" inputmode="numeric" value="' + v.dia + '"></label></div>' +
+    '<div class="two" style="margin-top:10px"><label class="field">Frecuencia<select id="re-cada">' +
+      Object.keys(CADA_TXT).map(k => '<option value="' + k + '"' + (+k === recCada(v) ? ' selected' : '') + '>' + CADA_TXT[k] + '</option>').join('') + '</select></label>' +
+    '<label class="field">Primer mes<input type="month" id="re-desde" value="' + esc(v.desde) + '"></label></div>' +
     '<label class="field" id="re-div-row" style="margin-top:10px">División<select id="re-div">' +
       ['mio', 'pareja', 'mitad'].map(d => '<option value="' + d + '"' + (d === (v.division || 'mio') ? ' selected' : '') + '>' + (d === 'pareja' ? 'Compartido con ' + esc(nombrePareja()) : DIV_TXT[d]) + '</option>').join('') + '</select></label>' +
     '<label class="check"><input type="checkbox" id="re-act"' + (v.activo ? ' checked' : '') + '><span>Activo <span class="hint">Si lo pausas, deja de proponerse</span></span></label>' +
@@ -883,9 +893,11 @@ function recEditor(r){
       const prev = () => {
         const m = parseMonto($('#re-monto', el).value), g = findGroup($('#re-g', el).value);
         const div = g && g.tipo === 'gasto' ? $('#re-div', el).value : 'mio', p = propDe(div);
-        $('#re-prev', el).textContent = m > 0 && p != null ? 'Tu parte cada mes: ' + fm(m * p) + (nuevo ? '. Se propone desde ' + mkLabel(mkNow()) + '.' : '') : '';
+        const cada = +$('#re-cada', el).value, desde = $('#re-desde', el).value;
+        $('#re-prev', el).textContent = m > 0 && p != null ? 'Tu parte cada vez: ' + fm(m * p) + ' · ' + CADA_TXT[cada].toLowerCase() + (/^\d{4}-\d{2}$/.test(desde) ? ', empieza en ' + mkLabel(desde) : '') + '.' : '';
       };
       $('#re-g', el).onchange = fillSubs; $('#re-monto', el).oninput = prev; $('#re-div', el).onchange = prev;
+      $('#re-cada', el).onchange = prev; $('#re-desde', el).onchange = prev;
       fillSubs();
       $('[data-x]', el).onclick = closeSheet;
       $('[data-ok]', el).onclick = () => {
@@ -897,10 +909,12 @@ function recEditor(r){
         if (!g || !sub){ toast('Elige categoría y subcategoría'); return; }
         if (!(monto > 0)){ toast('Revisa el monto'); return; }
         if (!(dia >= 1 && dia <= 31)){ toast('El día debe estar entre 1 y 31'); return; }
+        const cada = +$('#re-cada', el).value, desde = $('#re-desde', el).value;
+        if (!/^\d{4}-\d{2}$/.test(desde)){ toast('Elige el primer mes'); return; }
         if (division === 'pareja' && param('proporcionPareja') == null){ toast('Define la proporción compartida en Ajustes'); return; }
-        const datos = { nombre, grupo, sub, monto, division, dia, activo: $('#re-act', el).checked };
+        const datos = { nombre, grupo, sub, monto, division, dia, cada, desde, activo: $('#re-act', el).checked };
         if (nuevo){
-          const n = Object.assign({ id: recNuevoId(), creado: localISO(), desde: mkNow() }, datos);
+          const n = Object.assign({ id: recNuevoId(), creado: localISO() }, datos);
           (S.recurrentes = S.recurrentes || []).push(n);
           S.cambios.push({ fecha: localISO(), parametro: 'recurrente', antes: null, despues: recResumen(n) });
         } else {

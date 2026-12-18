@@ -841,6 +841,33 @@ function recEditarPend(x){
       };
     });
 }
+/* Las plantillas de la hoja Recurrentes (Excel) mandan: al importar se crean o actualizan por ID.
+   Las que ya no estan en el Excel se pausan (no se borran, para no perder la trazabilidad). */
+function recDesdeExcel(lista){
+  S.recurrentes = S.recurrentes || [];
+  const ts = localISO(), ids = new Set(lista.map(x => x.id));
+  let nuevos = 0, cambiados = 0, pausados = 0;
+  for (const x of lista){
+    const r = S.recurrentes.find(y => y.id === x.id);
+    if (!r){
+      const n = Object.assign({ creado: ts, origen: 'Excel' }, x);
+      S.recurrentes.push(n); nuevos++;
+      S.cambios.push({ fecha: ts, parametro: 'recurrente', antes: null, despues: recResumen(n) + ' (Excel)' });
+    } else {
+      const antes = recResumen(r);
+      Object.assign(r, x, { origen: 'Excel' });
+      if (antes !== recResumen(r)){ r.modificado = ts; cambiados++; S.cambios.push({ fecha: ts, parametro: 'recurrente', antes, despues: recResumen(r) + ' (Excel)' }); }
+    }
+  }
+  for (const r of S.recurrentes){
+    if (r.origen === 'Excel' && !ids.has(r.id) && r.activo){
+      const antes = recResumen(r);
+      r.activo = false; pausados++;
+      S.cambios.push({ fecha: ts, parametro: 'recurrente', antes, despues: 'Pausado: ya no está en la hoja Recurrentes' });
+    }
+  }
+  return [nuevos && nuevos + ' nuevos', cambiados && cambiados + ' actualizados', pausados && pausados + ' pausados'].filter(Boolean).join(', ');
+}
 function recResumen(r){
   return r.id + ' ' + r.nombre + ': ' + grupoExcel(r.grupo) + ' / ' + r.sub + ', ' + fm(r.monto) + ', ' + DIV_TXT[r.division || 'mio'] + ', día ' + r.dia + ', ' + CADA_TXT[recCada(r)].toLowerCase() + ' desde ' + r.desde + (r.activo ? '' : ', pausado');
 }
@@ -849,7 +876,7 @@ function recCardAj(){
   // equivalente mensual: un trimestral de 300 cuenta 100 al mes
   const total = L.filter(r => r.activo).reduce((a, r) => { const p = propDe(recDivision(r)); return a + (p == null ? 0 : r.monto * p / recCada(r)); }, 0);
   return '<div class="card"><div class="lbl">Gastos recurrentes</div>' +
-    '<p class="small muted" style="margin-top:0">Renta, servicios, suscripciones... Cada mes aparecen en Registrar para confirmarlos con un toque. Se registran como un movimiento normal y en Excel llevan su código en la columna Recurrente.</p>' +
+    '<p class="small muted" style="margin-top:0">Renta, servicios, suscripciones... Cada mes aparecen en Registrar para confirmarlos con un toque. Se registran como un movimiento normal y en Excel llevan su código en la columna Recurrente. Se definen en la hoja Recurrentes de Finanzas_DB y llegan con la configuración; también puedes agregarlos aquí.</p>' +
     (L.length ? L.map((r, i) => {
       const g = findGroup(r.grupo);
       return '<button class="log-row" data-rec="' + i + '"><div class="l"><div class="t">' + esc(r.nombre) + (r.activo ? '' : ' <span class="badge">Pausado</span>') + '</div>' +
@@ -879,6 +906,7 @@ function recEditor(r){
     '<label class="field">Primer mes<input type="month" id="re-desde" value="' + esc(v.desde) + '"></label></div>' +
     '<label class="field" id="re-div-row" style="margin-top:10px">División<select id="re-div">' +
       ['mio', 'pareja', 'mitad'].map(d => '<option value="' + d + '"' + (d === (v.division || 'mio') ? ' selected' : '') + '>' + (d === 'pareja' ? 'Compartido con ' + esc(nombrePareja()) : DIV_TXT[d]) + '</option>').join('') + '</select></label>' +
+    (v.origen === 'Excel' ? '<p class="tiny muted">Viene de la hoja Recurrentes de Finanzas_DB. Si lo cambias aquí, la próxima importación de la configuración lo vuelve a dejar como está en el Excel.</p>' : '') +
     '<label class="check"><input type="checkbox" id="re-act"' + (v.activo ? ' checked' : '') + '><span>Activo <span class="hint">Si lo pausas, deja de proponerse</span></span></label>' +
     '<div class="tiny muted" id="re-prev"></div>' +
     '<div class="acts"><button class="go" data-ok>' + (nuevo ? 'Agregar' : 'Guardar cambios') + '</button>' + (nuevo ? '' : '<button class="danger" data-del>Eliminar plantilla</button>') + '<button data-x>Cancelar</button></div>',
@@ -1549,7 +1577,7 @@ function configDesdeCsv(text){
   const ix = n => hdr.indexOf(n);
   for (const n of ['seccion', 'grupo', 'subcategoria', 'clave', 'valor']) if (ix(n) < 0) throw new Error('Al CSV le falta la columna ' + n + '. ¿Es la hoja Config_App?');
   const get = (r, n) => (ix(n) >= 0 && r[ix(n)] != null ? String(r[ix(n)]).trim() : '');
-  const c = { schema: CONFIG_SCHEMA_V2, grupos: [], ingresoPorMes: {}, historialExcel: { meses: {} }, tiposAtipicos: [] };
+  const c = { schema: CONFIG_SCHEMA_V2, grupos: [], ingresoPorMes: {}, historialExcel: { meses: {} }, tiposAtipicos: [], recurrentes: [] };
   const gmap = {};
   for (const r of rows.slice(1)){
     const sec = get(r, 'seccion'); if (!sec) continue;
@@ -1577,6 +1605,12 @@ function configDesdeCsv(text){
       m[g + '|' + sb] = { valor: num(v) || 0, fuente: 'Finanzas_DB, Movimientos (sin App)' };
     } else if (sec === 'tipo'){
       if (v) c.tiposAtipicos.push(v);
+    } else if (sec === 'rec'){
+      // Hoja Recurrentes de Finanzas_DB (columnas J a N de Config_App)
+      const cada = num(get(r, 'cada')), dia = num(get(r, 'dia')), desde = get(r, 'desde'), division = get(r, 'division') || 'mio';
+      if (!k || !g || !sb || !(num(v) > 0) || !/^\d{4}-\d{2}$/.test(desde) || !['mio', 'pareja', 'mitad'].includes(division)) continue;
+      c.recurrentes.push({ id: k, nombre: (get(r, 'nombre') || sb).slice(0, 40), grupo: g, sub: sb, monto: num(v), division,
+                           dia: Math.min(31, Math.max(1, dia || 1)), cada: CADA_TXT[cada] ? cada : 1, desde, activo: num(get(r, 'activa')) !== 0 });
     }
   }
   const meses = Object.keys(c.ingresoPorMes).sort();
@@ -1638,6 +1672,8 @@ function importarConfig(c, nombre){
       }
       const n = remapearEntradas(c);
       if (n) extra = ' · ' + n + ' movimiento(s) ajustados a las categorías nuevas';
+      const rr = recDesdeExcel(c.recurrentes || []);
+      if (rr) extra += ' · recurrentes: ' + rr;
     }
     save(); resetForm(); mesVista = mkNow(); anioVista = null; setTab('reg');
     toast('Configuración ' + c.anio + ' importada' + extra);

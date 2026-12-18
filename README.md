@@ -44,6 +44,7 @@ Desde el mes en que lo creas, cada mes aparecen arriba en Registrar como "Recurr
 - **Omitir**: ese mes no se registra (queda en el Registro de cambios).
 
 No se duplica: un mes queda resuelto cuando ya hay un movimiento de esa plantilla para ese mes o se omitió. Si borras ese movimiento antes de enviarlo, vuelve a quedar por confirmar. Si ya registraste a mano un gasto en la misma subcategoría ese mes, la app te avisa para que no lo confirmes dos veces.
+La lista se mantiene en la hoja **Recurrentes** de Finanzas_DB (ID, nombre, categoría, monto, división, día, frecuencia, primer mes, activa) y llega a la app en las filas `rec` de Config_App al importar la configuración: se crean o actualizan por ID y las que borres del Excel quedan pausadas. También se pueden agregar desde la app.
 Lo que no confirmes se sigue proponiendo hasta dos meses después. En Excel la fila llega con Origen App, la descripción en Comentario y "Sí (R-XXXX)" en la columna Recurrente, así sabes de qué plantilla salió.
 
 ## 4. Enviar a Excel (el día que quieras)

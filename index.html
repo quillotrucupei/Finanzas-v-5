@@ -296,14 +296,14 @@ table.t tr.tot td{font-weight:650}
 
 <div class="sheet-bg" id="sheet-bg"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
 <div class="toast" id="toast" role="status"><span id="toast-msg"></span><button id="toast-act" class="hidden"></button></div>
-<input type="file" id="file-in" accept=".json,.csv,application/json,text/csv,text/plain" class="hidden">
+<input type="file" id="file-in" accept=".json,.csv,.xlsx,application/json,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="hidden">
 
 <script>
 'use strict';
 /* ======================================================================
    Constantes y utilidades
    ====================================================================== */
-const VERSION = '1.4';
+const VERSION = '1.4.1';
 const LOG_N = 15; // entradas que muestra el log de Registrar
 const STORE_KEY = 'finhmi.v1';
 const DATA_SCHEMA = 'finanzas-hmi-data-v1';
@@ -1545,10 +1545,88 @@ let fileHandler = null;
 function pickFile(fn){ fileHandler = fn; const i = $('#file-in'); i.value = ''; i.click(); }
 $('#file-in').addEventListener('change', async ev => {
   const f = ev.target.files && ev.target.files[0]; if (!f || !fileHandler) return;
-  let txt;
-  try { txt = (await f.text()).replace(/^﻿/, ''); } catch (e) { toast('No se pudo leer el archivo'); return; }
+  let buf;
+  try { buf = new Uint8Array(await f.arrayBuffer()); } catch (e) { toast('No se pudo leer el archivo'); return; }
+  // Un .xlsx es un ZIP (empieza con "PK"): se lee la hoja Config_App directamente
+  if (buf[0] === 0x50 && buf[1] === 0x4b){
+    if (fileHandler !== importarConfigArchivo){ toast('Ese archivo es un Excel (.xlsx). Aquí va el respaldo .json de la app.'); return; }
+    try { importarConfigXlsx(await xlsxHoja(buf, 'Config_App'), f.name); }
+    catch (e) { toast('No se pudo leer el Excel: ' + e.message); }
+    return;
+  }
+  const txt = new TextDecoder('utf-8').decode(buf).replace(/^\uFEFF/, '');
   fileHandler(txt, f.name);
 });
+
+/* ---------- Lector minimo de .xlsx (sin librerias): ZIP + XML de una hoja ---------- */
+async function zipEntradas(buf){
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50){ eocd = i; break; }
+  if (eocd < 0) throw new Error('el archivo no es un .xlsx válido');
+  const n = dv.getUint16(eocd + 10, true); let p = dv.getUint32(eocd + 16, true);
+  const out = {}, dec = new TextDecoder();
+  for (let k = 0; k < n; k++){
+    if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('ZIP dañado');
+    const metodo = dv.getUint16(p + 10, true), tam = dv.getUint32(p + 20, true);
+    const ln = dv.getUint16(p + 28, true), le = dv.getUint16(p + 30, true), lc = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    const nombre = dec.decode(buf.subarray(p + 46, p + 46 + ln));
+    out[nombre] = { metodo, tam, off };
+    p += 46 + ln + le + lc;
+  }
+  out.__leer = async nombre => {
+    const e = out[nombre]; if (!e) return null;
+    const ini = e.off + 30 + dv.getUint16(e.off + 26, true) + dv.getUint16(e.off + 28, true);
+    const datos = buf.subarray(ini, ini + e.tam);
+    if (e.metodo === 0) return dec.decode(datos);
+    if (e.metodo !== 8 || typeof DecompressionStream === 'undefined') throw new Error('este navegador no puede abrir el .xlsx; usa el CSV');
+    const st = new Blob([datos]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return await new Response(st).text();
+  };
+  return out;
+}
+function colIdx(ref){ let n = 0; for (const ch of ref.replace(/\d+/g, '')) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; }
+async function xlsxHoja(buf, nombreHoja){
+  const z = await zipEntradas(buf), P = new DOMParser();
+  const xml = async n => { const t = await z.__leer(n); return t == null ? null : P.parseFromString(t, 'application/xml'); };
+  const wb = await xml('xl/workbook.xml'); if (!wb) throw new Error('no es un libro de Excel');
+  const hojas = [...wb.getElementsByTagName('sheet')];
+  const hoja = hojas.find(h => h.getAttribute('name') === nombreHoja) || (hojas.length === 1 ? hojas[0] : null);
+  if (!hoja) throw new Error('no tiene la hoja ' + nombreHoja);
+  const rid = hoja.getAttribute('r:id') || hoja.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+  const rels = await xml('xl/_rels/workbook.xml.rels');
+  const rel = [...rels.getElementsByTagName('Relationship')].find(r => r.getAttribute('Id') === rid);
+  let destino = rel.getAttribute('Target').replace(/^\//, '');
+  if (!destino.startsWith('xl/')) destino = 'xl/' + destino;
+  const ss = await xml('xl/sharedStrings.xml');
+  const comp = ss ? [...ss.getElementsByTagName('si')].map(si => [...si.getElementsByTagName('t')].map(t => t.textContent).join('')) : [];
+  const sh = await xml(destino); if (!sh) throw new Error('hoja vacía');
+  const filas = []; let sinValor = 0;
+  for (const row of sh.getElementsByTagName('row')){
+    const fila = [];
+    for (const c of row.getElementsByTagName('c')){
+      const t = c.getAttribute('t'), v = c.getElementsByTagName('v')[0];
+      let val = '';
+      if (t === 'inlineStr') val = [...c.getElementsByTagName('t')].map(x => x.textContent).join('');
+      else if (v && v.textContent !== '') val = t === 's' ? (comp[+v.textContent] ?? '') : v.textContent;
+      else if (c.getElementsByTagName('f')[0]) sinValor++;
+      if (t === 'b') val = val === '1' ? 'TRUE' : 'FALSE';
+      fila[colIdx(c.getAttribute('r'))] = val;
+    }
+    filas[+row.getAttribute('r') - 1] = [...fila].map(x => x ?? '');
+  }
+  return { filas: [...filas].map(x => x || []), sinValor };
+}
+function importarConfigXlsx(h, nombre){
+  let c;
+  try { c = configDesdeRows(h.filas); }
+  catch (e) {
+    toast(h.sinValor ? 'El Excel no tiene los valores calculados: ábrelo en Excel, guárdalo y vuelve a intentar (o usa el CSV).' : 'No se pudo leer la configuración: ' + e.message);
+    return;
+  }
+  if (h.sinValor && !c.grupos.length){ toast('El Excel no tiene los valores calculados: ábrelo en Excel, guárdalo y vuelve a intentar (o usa el CSV).'); return; }
+  importarConfig(c, nombre);
+}
 
 /* CSV estandar (comillas dobles, coma) como lo exporta Excel en la web */
 function parseCsv(t){
@@ -1570,8 +1648,18 @@ function parseCsv(t){
 }
 function num(v){ const t = String(v ?? '').trim().replace(/[$,\s]/g, ''); if (t === '') return null; const n = Number(t); return Number.isFinite(n) ? n : null; }
 /* Convierte el CSV de la hoja Config_App (Finanzas_DB) en la configuracion interna */
-function configDesdeCsv(text){
-  const rows = parseCsv(text);
+/* "2027-01", o una fecha que Excel convirtio en numero de serie o en texto de fecha, a "AAAA-MM" */
+function aMes(v){
+  const t = String(v ?? '').trim();
+  if (/^\d{4}-\d{2}$/.test(t)) return t;
+  if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 7);
+  if (/^\d{5}(\.\d+)?$/.test(t)){ const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(+t) * 86400000); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1); }
+  let m = t.match(/^(\d{1,2})\/(\d{4})$/); if (m) return m[2] + '-' + pad(+m[1]);
+  m = t.match(/^(\d{1,2})\/\d{1,2}\/(\d{4})$/); if (m) return m[2] + '-' + pad(+m[1]);
+  return t;
+}
+function configDesdeCsv(text){ return configDesdeRows(parseCsv(text)); }
+function configDesdeRows(rows){
   if (!rows.length) throw new Error('CSV vacío');
   const hdr = rows[0].map(h => h.trim().toLowerCase());
   const ix = n => hdr.indexOf(n);
@@ -1581,7 +1669,8 @@ function configDesdeCsv(text){
   const gmap = {};
   for (const r of rows.slice(1)){
     const sec = get(r, 'seccion'); if (!sec) continue;
-    const g = get(r, 'grupo'), sb = get(r, 'subcategoria'), k = get(r, 'clave'), v = get(r, 'valor'), f = get(r, 'fuente');
+    const g = get(r, 'grupo'), sb = get(r, 'subcategoria'), v = get(r, 'valor'), f = get(r, 'fuente');
+    const k = (sec === 'ingreso' || sec === 'base') ? aMes(get(r, 'clave')) : get(r, 'clave');
     if (sec === 'meta'){
       if (k === 'schema' && v !== CONFIG_SCHEMA_V2) throw new Error('Schema no reconocido: ' + v);
       if (k === 'anio') c.anio = num(v);
@@ -1607,9 +1696,9 @@ function configDesdeCsv(text){
       if (v) c.tiposAtipicos.push(v);
     } else if (sec === 'rec'){
       // Hoja Recurrentes de Finanzas_DB (columnas J a N de Config_App)
-      const cada = num(get(r, 'cada')), dia = num(get(r, 'dia')), desde = get(r, 'desde'), division = get(r, 'division') || 'mio';
+      const cada = num(get(r, 'cada')), dia = num(get(r, 'dia')), desde = aMes(get(r, 'desde')), division = get(r, 'division') || 'mio';
       if (!k || !g || !sb || !(num(v) > 0) || !/^\d{4}-\d{2}$/.test(desde) || !['mio', 'pareja', 'mitad'].includes(division)) continue;
-      c.recurrentes.push({ id: k, nombre: (get(r, 'nombre') || sb).slice(0, 40), grupo: g, sub: sb, monto: num(v), division,
+      c.recurrentes.push({ id: k, nombre: (get(r, 'nombre') || sb).slice(0, 40), grupo: g, sub: sb, monto: round2(num(v)), division,
                            dia: Math.min(31, Math.max(1, dia || 1)), cada: CADA_TXT[cada] ? cada : 1, desde, activo: num(get(r, 'activa')) !== 0 });
     }
   }

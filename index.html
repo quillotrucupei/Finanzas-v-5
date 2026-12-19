@@ -296,14 +296,15 @@ table.t tr.tot td{font-weight:650}
 
 <div class="sheet-bg" id="sheet-bg"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
 <div class="toast" id="toast" role="status"><span id="toast-msg"></span><button id="toast-act" class="hidden"></button></div>
-<input type="file" id="file-in" accept=".json,.csv,.xlsx,application/json,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="hidden">
+<!-- Sin "accept": Safari en iPhone deja en gris los .xlsx/.csv que no reconoce. La app detecta el tipo por el contenido. -->
+<input type="file" id="file-in" class="hidden">
 
 <script>
 'use strict';
 /* ======================================================================
    Constantes y utilidades
    ====================================================================== */
-const VERSION = '1.4.1';
+const VERSION = '1.4.2';
 const LOG_N = 15; // entradas que muestra el log de Registrar
 const STORE_KEY = 'finhmi.v1';
 const DATA_SCHEMA = 'finanzas-hmi-data-v1';

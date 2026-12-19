@@ -62,7 +62,7 @@ Una fila enviada no se edita. Si no la pegaste, "No lo pegué: anular envío" la
 
 ## 5. Configuración (budget, ingreso, categorías)
 
-En Finanzas_DB: hoja Config_App > Archivo > Exportar > Descargar esta hoja como CSV. En la app: Ajustes > Importar configuración (CSV).
+En Finanzas_DB: hoja Config_App > Archivo > Exportar > Descargar esta hoja como CSV. En la app: Ajustes > Importar configuración. También acepta el .xlsx (la hoja Config_App o el libro Finanzas_DB completo, guardado en Excel para que tenga los valores calculados).
 Hazlo al inicio de cada año y cuando cambies budget, ingreso, meta o categorías. El ingreso cambia agregando una fila en la tabla Ingresos ("vigente desde"); el budget de 2027 arranca igual al de 2026 y se cambia escribiendo el monto nuevo en la tabla Budget.
 Excel en la web exporta ese CSV solo en ASCII: usa nombres de categoría sin acentos.
 

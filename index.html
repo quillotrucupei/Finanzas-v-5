@@ -103,6 +103,7 @@ header.top .sub{font-size:13px;color:var(--ink-2)}
 .field input[type="date"]::-webkit-date-and-time-value{text-align:left;margin:0}
 .field input[type="date"]::-webkit-datetime-edit{padding:0}
 .field + .field{margin-top:10px}
+.two > .field + .field{margin-top:0} /* en dos columnas no se desplaza el segundo campo */
 .field input:focus{outline:2px solid var(--accent);outline-offset:-1px}
 /* log de ultimas entradas */
 .log-row{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border:0;border-top:1px solid var(--line);width:100%;background:none;text-align:left;cursor:pointer}
@@ -304,7 +305,7 @@ table.t tr.tot td{font-weight:650}
 /* ======================================================================
    Constantes y utilidades
    ====================================================================== */
-const VERSION = '1.4.2';
+const VERSION = '1.4.3';
 const LOG_N = 15; // entradas que muestra el log de Registrar
 const STORE_KEY = 'finhmi.v1';
 const DATA_SCHEMA = 'finanzas-hmi-data-v1';
@@ -825,8 +826,8 @@ function renderRecPend(){
 /* Confirmar con otro monto, fecha o comentario solo este mes (la plantilla no cambia) */
 function recEditarPend(x){
   sheet('<h3>' + esc(x.r.nombre) + ' · ' + esc(mkLabel(x.mk)) + '</h3><p class="small muted" style="margin-top:0">Cambia solo este mes. La plantilla sigue igual; para cambiarla ve a Ajustes.</p>' +
-    '<div class="two"><label class="field">Monto del recibo<input id="rp-monto" inputmode="decimal" value="' + numStr(x.r.monto, 2) + '"></label>' +
-    '<label class="field">Fecha<input type="date" id="rp-fecha" value="' + x.fecha + '"></label></div>' +
+    '<label class="field">Monto del recibo<input id="rp-monto" inputmode="decimal" value="' + numStr(x.r.monto, 2) + '"></label>' +
+    '<label class="field">Fecha<input type="date" id="rp-fecha" value="' + x.fecha + '"></label>' +
     '<label class="field" style="margin-top:10px">Comentario adicional (opcional)<input id="rp-nota" maxlength="60" autocomplete="off"></label>' +
     '<div class="acts"><button class="go" data-ok>Confirmar</button><button data-x>Cancelar</button></div>',
     el => {

@@ -82,7 +82,7 @@ header.top .sub{font-size:13px;color:var(--ink-2)}
 /* chips */
 .chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .chip{border:0;background:var(--surface-2);border-radius:11px;padding:11px 12px;text-align:left;min-height:48px;cursor:pointer;display:flex;flex-direction:column;justify-content:center}
-.chip .t{font-weight:600;font-size:15px;line-height:1.2}
+.chip .t{font-weight:600;font-size:15px;line-height:1.2;overflow-wrap:anywhere} /* un nombre largo parte linea, no se sale del boton */
 .chip .d{font-size:12px;color:var(--ink-2);margin-top:2px}
 .chip[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
 .chip[aria-pressed="true"] .d{color:var(--accent-ink);opacity:.85}
@@ -305,7 +305,7 @@ table.t tr.tot td{font-weight:650}
 /* ======================================================================
    Constantes y utilidades
    ====================================================================== */
-const VERSION = '1.4.3';
+const VERSION = '1.4.4';
 const LOG_N = 15; // entradas que muestra el log de Registrar
 const STORE_KEY = 'finhmi.v1';
 const DATA_SCHEMA = 'finanzas-hmi-data-v1';
@@ -329,6 +329,8 @@ const fm = n => money.format(round2(n));
 const fp = n => (n * 100).toFixed(2) + '%';
 function fk(n){ const a = Math.abs(n); return a >= 1000 ? '$' + (n/1000).toFixed(a >= 10000 ? 0 : 1) + 'k' : '$' + Math.round(n); }
 function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+/* Igual que esc, pero permite partir linea despues de "/" (Safari no lo hace solo en "Miscelaneos/Gestiones") */
+function escCorte(s){ return esc(s).replace(/\//g, '/<wbr>'); }
 function pad(n){ return String(n).padStart(2, '0'); }
 function localISO(d = new Date()){ return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds()); }
 function today(){ return localISO().slice(0, 10); }
@@ -594,7 +596,7 @@ function renderReg(){
     else if (g.tipo === 'inversion') d = G.budget != null ? fm(G.gastado) + ' de ' + fm(G.budget) : fm(G.gastado);
     else if (g.tipo === 'ingreso') d = fm(G.gastado) + ' este mes';
     const over = G.budget != null && g.tipo === 'gasto' && G.gastado > G.budget;
-    return '<button class="chip" data-g="' + esc(g.excel) + '" aria-pressed="' + (F.grupo === g.excel) + '"><span class="t">' + esc(gNombre(g)) + '</span><span class="d' + (over ? ' over' : '') + '">' + esc(d) + '</span></button>';
+    return '<button class="chip" data-g="' + esc(g.excel) + '" aria-pressed="' + (F.grupo === g.excel) + '"><span class="t">' + escCorte(gNombre(g)) + '</span><span class="d' + (over ? ' over' : '') + '">' + esc(d) + '</span></button>';
   }).join('');
   $$('#grp-chips .chip').forEach(b => b.onclick = () => { F.grupo = b.dataset.g; F.sub = null; renderReg(); setTimeout(() => $('#sub-card').scrollIntoView({behavior:'smooth', block:'nearest'}), 30); });
   // subcategorias
@@ -609,7 +611,7 @@ function renderReg(){
       if (g.tipo === 'gasto' && x.budget != null) d = restanteTxt(x.gastado, x.budget);
       else d = fm(x.gastado) + ' este mes';
       const over = x.budget != null && x.gastado > x.budget;
-      return '<button class="chip" data-s="' + esc(x.s.excel) + '" aria-pressed="' + (F.sub === x.s.excel) + '"><span class="t">' + esc(x.s.excel) + '</span><span class="d' + (over ? ' over' : '') + '">' + esc(d) + '</span></button>';
+      return '<button class="chip" data-s="' + esc(x.s.excel) + '" aria-pressed="' + (F.sub === x.s.excel) + '"><span class="t">' + escCorte(x.s.excel) + '</span><span class="d' + (over ? ' over' : '') + '">' + esc(d) + '</span></button>';
     }).join('');
     $$('#sub-chips .chip').forEach(b => b.onclick = () => { F.sub = b.dataset.s; renderReg(); });
   }

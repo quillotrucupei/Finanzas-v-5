@@ -196,6 +196,11 @@ table.t th{font-size:11px;color:var(--ink-2);font-weight:600;text-transform:uppe
 table.t td{font-variant-numeric:tabular-nums}
 table.t tr.tot td{font-weight:650}
 .calc td:last-child{white-space:nowrap}
+.comp td + td{white-space:nowrap;padding-left:6px}
+.comp tr.inc td{padding-left:2px}
+@media (max-width:350px){.comp{font-size:12px}.comp th{letter-spacing:0;font-size:10px}}
+.comp tr.res td{border-bottom:0;padding-bottom:1px;font-weight:650}
+.comp tr.inc td{white-space:normal;padding-top:0;font-size:11px;color:var(--ink-2)}
 .src{display:block;font-size:11px;color:var(--ink-3);font-weight:400}
 /* movimientos */
 .day{font-size:12px;font-weight:600;color:var(--ink-2);margin:14px 2px 6px;text-transform:uppercase;letter-spacing:.03em}
@@ -305,7 +310,7 @@ table.t tr.tot td{font-weight:650}
 /* ======================================================================
    Constantes y utilidades
    ====================================================================== */
-const VERSION = '1.4.3';
+const VERSION = '1.5.0';
 const LOG_N = 15; // entradas que muestra el log de Registrar
 const STORE_KEY = 'finhmi.v1';
 const DATA_SCHEMA = 'finanzas-hmi-data-v1';
@@ -486,6 +491,16 @@ function computeMes(mk){
   R.disponibleFinal = R.disponible != null ? R.disponible - R.inversion : null;
   R.colchon = (R.ingresoNeto != null && R.metaInv != null) ? R.ingresoNeto - (R.budgetTotal + R.metaInv) + (R.promIrr || 0) : null;
   R.difPlan = (R.disponibleFinal != null && R.colchon != null) ? R.disponibleFinal - R.colchon : null;
+  R.difBudget = R.budgetTotal - R.totalGastos;
+  // Las mismas comparativas sin compras atipicas: se quitan el gasto y su budget (tambien dentro del colchon)
+  const atip = R.grupos.filter(G => G.tipo === 'gasto' && String(G.g.excel).replace(/:\s*$/, '') === ATIPICO);
+  R.atipGasto = atip.reduce((a, G) => a + G.gastado, 0);
+  R.atipBudget = atip.reduce((a, G) => a + (G.budget || 0), 0);
+  const sin = R.sin = { gastos: R.totalGastos - R.atipGasto, budget: R.budgetTotal - R.atipBudget };
+  sin.difBudget = sin.budget - sin.gastos;
+  sin.disponibleFinal = R.disponibleFinal != null ? R.disponibleFinal + R.atipGasto : null;
+  sin.colchon = R.colchon != null ? R.colchon + R.atipBudget : null;
+  sin.difPlan = (sin.disponibleFinal != null && sin.colchon != null) ? sin.disponibleFinal - sin.colchon : null;
   return R;
 }
 function estado(gastado, budget){
@@ -1007,6 +1022,7 @@ function renderMes(){
        stat('Inversión', fm(R.inversion), R.metaInv != null ? 'Meta ' + fm(R.metaInv) : '') +
        stat('Vs plan (colchón)', R.difPlan != null ? (R.difPlan >= 0 ? '+' : '-') + fm(Math.abs(R.difPlan)) : '-', R.colchon != null ? 'Plan ' + fm(R.colchon) : '', R.difPlan != null && R.difPlan < 0 ? 't-crit' : 't-good') +
        '</div><div style="height:12px"></div>';
+  h += compCard(R) + planCard(R);
   h += '<div class="card"><div class="lbl">Gasto acumulado vs ritmo del budget</div><div class="legend"><span><i style="background:var(--s1)"></i>Gastado acumulado</span><span><i class="dash"></i>Ritmo lineal del budget</span></div><div class="chart" id="ch-ritmo"></div>' +
        (R.baseGastos ? '<div class="tiny muted" style="margin-top:6px">Lo ya registrado en Excel (' + fm(R.baseGastos) + ') no tiene fecha y se muestra en el día 1.</div>' : '') + '</div>';
   h += '<div class="card"><div class="lbl">Por categoría</div>' + R.grupos.filter(G => G.tipo === 'gasto').map(G => grupoRow(G)).join('') + '</div>';
@@ -1051,6 +1067,28 @@ function invRow(G){
   const subs = G.subs.map(x => '<div class="srow"><div class="h"><span class="small">' + esc(x.s.excel) + (x.n ? ' <span class="muted tiny">(' + x.n + ' en app)</span>' : '') + '</span><span class="a num">' + fm(x.gastado) + '</span></div><div class="foot"><span class="muted">Excel ' + fm(x.base) + ' + app ' + fm(x.app) + '</span><span></span></div></div>').join('');
   return '<div class="grow"><div class="h"><span class="n">' + esc(G.nombre) + '<span class="caret">&rsaquo;</span></span><span class="a num">' + right + '</span></div>' + bar + foot + '<div class="subs">' + subs + '</div></div>';
 }
+/* Plan del mes: que es el colchon, de donde sale y como va el mes contra el */
+function planCard(R){
+  if (R.colchon == null) return '';
+  const l = (k, con, sin, cls) => '<tr class="' + (cls || '') + '"><td>' + k + '</td><td>' + fm(con) + '</td><td>' + fm(sin) + '</td></tr>';
+  const d = v => '<td class="' + (round2(v) < 0 ? 't-crit' : 't-good') + '">' + (round2(v) > 0 ? '+' : '') + fm(v) + '</td>';
+  return '<div class="card" id="plan-card"><div class="lbl">Plan del mes (colchón)</div><div class="small">El colchón es lo que te sobraría si el mes sale según el plan: gastas todo el budget, inviertes la meta y recibes tus irregulares promedio.</div>' +
+    '<table class="t comp" style="margin-top:6px"><thead><tr><th></th><th>Con atípicas</th><th>Sin atípicas</th></tr></thead><tbody>' +
+    l('Ingreso neto', R.ingresoNeto, R.ingresoNeto) + l('- Budget', R.budgetTotal, R.sin.budget) + l('- Meta de inversión', R.metaInv, R.metaInv) +
+    l('+ Promedio de irregulares', R.promIrr || 0, R.promIrr || 0) + l('= Colchón', R.colchon, R.sin.colchon, 'tot') +
+    l(R.mk === mkNow() ? 'Te sobra hasta hoy' : 'Te sobró', R.disponibleFinal, R.sin.disponibleFinal) +
+    '<tr class="tot"><td>Diferencia vs plan</td>' + d(R.difPlan) + d(R.sin.difPlan) + '</tr></tbody></table>' +
+    '<div class="tiny muted" style="margin-top:8px">Positivo: te sobra más de lo planificado. Negativo: te sobra menos.</div></div>';
+}
+/* Cada comparativa con y sin compras atipicas, con lo que incluye */
+function compCard(R){
+  const c = v => v == null ? '<td>-</td>' : '<td class="' + (round2(v) < 0 ? 't-crit' : 't-good') + '">' + (round2(v) > 0 ? '+' : '') + fm(v) + '</td>';
+  const row = (k, con, sin, incluye) => '<tr class="res"><td>' + esc(k) + '</td>' + c(con) + c(sin) + '</tr><tr class="inc"><td colspan="3">' + esc(incluye) + '</td></tr>';
+  return '<div class="card" id="comp-card"><div class="lbl">Comparativas con y sin atípicas</div><table class="t comp"><thead><tr><th>Comparativa</th><th>Con atípicas</th><th>Sin atípicas</th></tr></thead><tbody>' +
+    row('Vs ingreso neto', R.disponibleFinal, R.sin.disponibleFinal, 'Lo que te sobra del mes: ingreso neto + irregulares - gastos - inversión.') +
+    row('Vs budget', R.difBudget, R.sin.difBudget, 'Budget - gastos. No incluye ingresos irregulares ni inversión.') +
+    '</tbody></table><div class="tiny muted" style="margin-top:8px">Atípicas del mes: gastado ' + fm(R.atipGasto) + ', budget ' + fm(R.atipBudget) + '. "Sin atípicas" quita ambos montos.</div></div>';
+}
 function calcCard(R){
   const row = (k, v, src, cls) => '<tr class="' + (cls || '') + '"><td>' + esc(k) + (src ? '<span class="src">' + esc(src) + '</span>' : '') + '</td><td>' + (v == null ? '-' : fm(v)) + '</td></tr>';
   return '<div class="card"><div class="lbl">Cómo se calcula</div><table class="t calc">' +
@@ -1061,9 +1099,7 @@ function calcCard(R){
     row('Disponible antes de inversión', R.disponible, 'Ingreso neto - gastos netos') +
     row('(-) Inversión realizada', R.inversion, 'Grupo Inversiones') +
     row('Disponible final', R.disponibleFinal, 'Disponible - inversión', 'tot') +
-    row('Colchón planificado', R.colchon, 'Ingreso - (budget ' + fm(R.budgetTotal) + ' + meta inversión) + promedio irregulares') +
-    row('Diferencia vs plan', R.difPlan, 'Disponible final - colchón', 'tot') +
-    '</table><div class="tiny muted" style="margin-top:8px">Replica la sección "Disponible y colchón" de tu hoja Dashboard Mes Corriente.</div></div>';
+    '</table><div class="tiny muted" style="margin-top:8px">El colchón y la diferencia vs plan están arriba, en "Plan del mes (colchón)".</div></div>';
 }
 
 /* ---------- Grafico: gasto acumulado del mes ---------- */
@@ -1820,6 +1856,7 @@ function cargarDemo(){
       { excel: 'Entretenimiento:', nombre: 'Entretenimiento', tipo: 'gasto', subcategorias: [sub('Salidas', 80)] },
       { excel: 'Compras:', nombre: 'Compras', tipo: 'gasto', subcategorias: [sub('Necesario', 120), sub('Hogar', 90)] },
       { excel: 'Cuidado Personal:', nombre: 'Cuidado Personal', tipo: 'gasto', subcategorias: [sub('Farmacia', 40)] },
+      { excel: ATIPICO, tipo: 'gasto', detalleExtra: true, subcategorias: [sub(ATIPICO, 100)] },
       { excel: 'Inversiones', nombre: 'Inversiones', tipo: 'inversion', subcategorias: [{ excel: 'Retiro' }] },
       { excel: 'Ingresos irregulares', nombre: 'Ingresos irregulares', tipo: 'ingreso', subcategorias: [{ excel: 'Dividendos' }] }
     ], historialExcel: { meses: {} } };
@@ -1841,6 +1878,7 @@ function cargarDemo(){
       else if (r < .92) add(mk, d, 'Entretenimiento:', 'Salidas', 15 + rnd() * 40, 'mitad');
       else add(mk, d, 'Cuidado Personal:', 'Farmacia', 6 + rnd() * 20, 'mio');
     }
+    if (last >= 12) add(mk, 12, ATIPICO, ATIPICO, 220, 'mio');
     if (last >= 15) add(mk, 15, 'Inversiones', 'Retiro', 150, 'mio');
     if (last >= 20) add(mk, 20, 'Ingresos irregulares', 'Dividendos', 30 + rnd() * 20, 'mio');
   }

@@ -43,9 +43,9 @@ La pestaña del mes muestra dos comparativas, cada una con y sin compras atípic
 | Vs ingreso neto (disponible final) | Ingreso neto + irregulares - gastos - inversión | Sí | Sí |
 | Vs budget | Budget - gastos | No | No |
 
-Aparte, la tarjeta "Plan del mes (colchón)" compara lo que te sobra con el colchón: lo que te sobraría si el mes sale según el plan (ingreso neto - budget - meta de inversión + promedio de irregulares).
+Cada recuadro de arriba (budget, ingreso, disponible final, inversión y vs plan) se toca para ver su cálculo línea por línea. "Vs plan (colchón)" compara lo que te sobra con el colchón: lo que te sobraría si el mes sale según el plan (ingreso neto - budget - meta de inversión + promedio de irregulares).
 
-Dashboard_Mes de Finanzas_DB tiene los mismos dos bloques (filas 64 a 88) con fórmulas.
+Dashboard_Mes de Finanzas_DB tiene las comparativas y el plan del mes (filas 64 a 88) con fórmulas.
 
 ### Gastos recurrentes
 

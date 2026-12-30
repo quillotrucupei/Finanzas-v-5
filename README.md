@@ -34,6 +34,19 @@ Monto > categoría > subcategoría > check "Compartido con [nombre]" o "Dividido
 Al elegir Compras atípicas o Ingresos irregulares aparecen Tipo, ¿Recurrente? y Comentario / explicación, que alimentan la hoja Atipicos del Excel.
 "Reembolso o descuento" registra el monto restando. La proporción compartida se cambia en Ajustes; cada movimiento guarda la proporción con la que se registró.
 
+### Comparativas del mes
+
+La pestaña del mes muestra dos comparativas, cada una con y sin compras atípicas. "Sin atípicas" quita el gasto atípico y también su budget.
+
+| Comparativa | Cálculo | Ingresos irregulares | Inversión |
+|---|---|---|---|
+| Vs ingreso neto (disponible final) | Ingreso neto + irregulares - gastos - inversión | Sí | Sí |
+| Vs budget | Budget - gastos | No | No |
+
+Cada recuadro de arriba (budget, ingreso, disponible final, inversión y vs plan) se toca para ver su cálculo línea por línea. "Vs plan (colchón)" compara lo que te sobra con el colchón: lo que te sobraría si el mes sale según el plan (ingreso neto - budget - meta de inversión + promedio de irregulares).
+
+Dashboard_Mes de Finanzas_DB tiene las comparativas y el plan del mes (filas 64 a 88) con fórmulas.
+
 ### Gastos recurrentes
 
 Renta, servicios, suscripciones y cualquier pago fijo se definen una vez en Ajustes > Gastos recurrentes: descripción, categoría, subcategoría, monto, división, día del mes, frecuencia (mensual, cada 2 meses, trimestral, cada 4 meses, semestral o anual) y primer mes.

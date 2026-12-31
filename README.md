@@ -45,6 +45,8 @@ La pestaña del mes muestra dos comparativas, cada una con y sin compras atípic
 
 Cada recuadro de arriba (budget, ingreso, disponible final, inversión y vs plan) se toca para ver su cálculo línea por línea. "Vs plan (colchón)" compara lo que te sobra con el colchón: lo que te sobraría si el mes sale según el plan (ingreso neto - budget - meta de inversión + promedio de irregulares).
 
+En "Por categoría", toca una categoría para ver sus subcategorías y toca una subcategoría para ver las entradas que forman su total: fecha, comentario, tu parte y estado. Toca una entrada para ver su detalle, editarla o borrarla. Lo que vino del histórico de Excel sale como una sola línea, porque la configuración trae el total por mes y no cada movimiento.
+
 Dashboard_Mes de Finanzas_DB tiene las comparativas y el plan del mes (filas 64 a 88) con fórmulas.
 
 ### Gastos recurrentes

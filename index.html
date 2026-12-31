@@ -164,10 +164,19 @@ section.tab{display:none} section.tab.on{display:block}
 .subs{margin:8px 0 0 10px;border-left:2px solid var(--line);padding-left:10px;display:none}
 .grow.open .subs{display:block}
 .srow{padding:6px 0}
-.srow .h{cursor:default}
+.srow > .h{border:0;background:none;padding:0;width:100%;color:inherit;font:inherit;text-align:left}
+.ents{display:none;margin:6px 0 4px;padding:0 10px;background:var(--surface-2);border-radius:10px}
+.srow.open .ents{display:block}
+.ents .log-row:first-child{border-top:0}
+.ents .log-row .t{font-size:13px}
+.ents .badge{background:var(--surface-3)}
+.ents .badge.ok{background:color-mix(in srgb, var(--good) 18%, var(--surface))}
+.ents .badge.pend{background:color-mix(in srgb, var(--warn) 25%, var(--surface))}
+.ents .badge.rec{background:var(--accent-soft)}
+.ents .xls{cursor:default}
 .srow .track{height:6px;margin:6px 0 2px}
 .caret{display:inline-block;transition:transform .15s;color:var(--ink-3);margin-left:4px}
-.grow.open .caret{transform:rotate(90deg)}
+.grow.open > .h .caret,.srow.open > .h .caret{transform:rotate(90deg)}
 /* charts */
 .chart{position:relative}
 .chart svg{display:block;width:100%;height:auto;overflow:visible}
@@ -314,7 +323,7 @@ table.t tr.tot td{font-weight:650}
 /* ======================================================================
    Constantes y utilidades
    ====================================================================== */
-const VERSION = '1.5.1';
+const VERSION = '1.6.0';
 const LOG_N = 15; // entradas que muestra el log de Registrar
 const STORE_KEY = 'finhmi.v1';
 const DATA_SCHEMA = 'finanzas-hmi-data-v1';
@@ -458,11 +467,11 @@ function computeMes(mk){
   const base = (cfg && cfg.historialExcel && cfg.historialExcel.meses && cfg.historialExcel.meses[mk]) || {};
   const R = { mk, grupos: [], totalGastos: 0, budgetTotal: 0, irregulares: 0, inversion: 0,
               baseGastos: 0, appGastos: 0, nApp: 0, tieneDatos: false, huerfanos: [] };
-  const app = {}, cnt = {};
+  const app = {}, ents = {};
   for (const e of S.entries){
     if (mkOf(e.fecha) !== mk || enBase(e)) continue;
     const k = e.grupo + '|' + e.sub;
-    app[k] = (app[k] || 0) + parte(e); cnt[k] = (cnt[k] || 0) + 1; R.nApp++;
+    app[k] = (app[k] || 0) + parte(e); (ents[k] = ents[k] || []).push(e); R.nApp++;
   }
   R.metaInv = param('metaInversion');
   const known = new Set();
@@ -475,7 +484,7 @@ function computeMes(mk){
       const a = app[k] || 0;
       const bud = s.budget && typeof s.budget.valor === 'number' ? s.budget.valor : null;
       if (bud != null){ sb += bud; anyB = true; }
-      G.subs.push({ s, k, base: b, app: a, n: cnt[k] || 0, gastado: b + a, budget: bud,
+      G.subs.push({ s, k, base: b, app: a, ents: ents[k] || [], n: (ents[k] || []).length, gastado: b + a, budget: bud,
                     fuenteBase: base[k] ? base[k].fuente : null, fuenteBudget: s.budget ? s.budget.fuente : null });
       G.gastado += b + a; G.base += b; G.app += a;
       if (b || a) R.tieneDatos = true;
@@ -1005,6 +1014,9 @@ function renderOnboard(){
 /* ======================================================================
    MES
    ====================================================================== */
+/* Categorias y subcategorias desplegadas: se conservan al cambiar de mes o al editar una entrada */
+const abiertos = new Set();
+const claseAb = (c, k) => 'class="' + c + (abiertos.has(k) ? ' open' : '') + '" data-k="' + esc(k) + '"';
 const VERCALC = '<div class="vercalc">Ver cálculo &rsaquo;</div>';
 function renderMes(){
   const el = $('#tab-mes');
@@ -1039,7 +1051,12 @@ function renderMes(){
   el.innerHTML = h;
   $('#m-prev').onclick = () => { mesVista = shiftMk(mesVista, -1); renderMes(); };
   $('#m-next').onclick = () => { mesVista = shiftMk(mesVista, 1); renderMes(); };
-  $$('#tab-mes .grow > .h').forEach(x => x.onclick = () => x.parentElement.classList.toggle('open'));
+  $$('#tab-mes .grow > .h, #tab-mes .srow > .h').forEach(x => x.onclick = () => {
+    const p = x.parentElement, on = p.classList.toggle('open');
+    if (on) abiertos.add(p.dataset.k); else abiertos.delete(p.dataset.k);
+    if (x.tagName === 'BUTTON') x.setAttribute('aria-expanded', String(on));
+  });
+  $$('#tab-mes .ents [data-id]').forEach(b => b.onclick = () => accionesEntrada(b.dataset.id));
   $$('#tab-mes [data-kpi]').forEach(x => x.onclick = () => abrirKpi(R, x.dataset.kpi));
   chartRitmo($('#ch-ritmo'), R, mk);
 }
@@ -1048,6 +1065,24 @@ function barra(gastado, budget, small){
   if (budget == null) return '';
   const u = budget > 0 ? gastado / budget : (gastado > 0 ? 1.01 : 0);
   return '<div class="track"' + (small ? ' style="height:6px;margin:6px 0 2px"' : '') + '><div class="fill st-' + estado(gastado, budget) + '" style="width:' + Math.max(0, Math.min(100, u * 100)).toFixed(2) + '%"></div></div>';
+}
+/* Tercer nivel: las entradas que componen el total de una subcategoria. Son las mismas que suma computeMes */
+function subHead(x, right){
+  return '<button type="button" class="h" aria-expanded="' + abiertos.has(x.k) + '"><span class="small">' + esc(x.s.excel) + (x.n ? ' <span class="muted tiny">(' + x.n + ' en app)</span>' : '') + '<span class="caret">&rsaquo;</span></span><span class="a num">' + right + '</span></button>';
+}
+function entradasSub(x){
+  const es = x.ents.slice().sort((a, b) => b.fecha.localeCompare(a.fecha) || (b.creado || '').localeCompare(a.creado || ''));
+  const filas = es.map(e => {
+    const info = [e.tipo, e.nota].filter(Boolean).join(' · ');
+    const b = (e.signo < 0 ? '<span class="badge">Reembolso</span>' : '') + (e.recId ? '<span class="badge rec">Recurrente</span>' : '') +
+      (e.cargadoEn ? '<span class="badge ok">En Excel</span>' : e.exportadoEn ? '<span class="badge">Enviado</span>' : '<span class="badge pend">Pendiente</span>');
+    return '<button type="button" class="log-row" data-id="' + esc(e.id) + '"><div class="l"><div class="t">' + fechaCorta(e.fecha) + '</div>' +
+      (info ? '<div class="g">' + esc(info) + '</div>' : '') + '<div class="badges">' + b + '</div></div>' +
+      '<div class="r"><div class="num small' + (e.signo < 0 ? ' t-good' : '') + '" style="font-weight:650">' + fm(parte(e)) + '</div>' +
+      (e.proporcion !== 1 ? '<div class="tiny muted">' + fp(e.proporcion) + ' de ' + fm(e.monto) + '</div>' : '') + '</div></button>';
+  }).join('');
+  const excel = round2(x.base) !== 0 ? '<div class="log-row xls"><div class="l"><div class="t">Histórico de Excel</div><div class="g">Total del mes. El detalle está en la hoja Movimientos de Finanzas_DB.</div></div><div class="r num small" style="font-weight:650">' + fm(x.base) + '</div></div>' : '';
+  return '<div class="ents">' + (filas + excel || '<div class="log-row xls"><div class="g">Sin entradas este mes.</div></div>') + '</div>';
 }
 function grupoRow(G){
   if (G.tipo === 'inversion') return invRow(G);
@@ -1058,12 +1093,12 @@ function grupoRow(G){
     : (G.tipo === 'ingreso' && G.subs.length ? '<div class="foot"><span class="muted">Sin budget' + (cfgVal('promedioIngresosIrregulares') != null ? ' · promedio ' + fm(cfgVal('promedioIngresosIrregulares')) : '') + '</span><span></span></div>' : '');
   const subs = G.subs.map(x => {
     const sst = estado(x.gastado, x.budget);
-    return '<div class="srow"><div class="h"><span class="small">' + esc(x.s.excel) + (x.n ? ' <span class="muted tiny">(' + x.n + ' en app)</span>' : '') + '</span><span class="a num">' + (x.budget != null ? fm(x.gastado) + ' / ' + fm(x.budget) : fm(x.gastado)) + '</span></div>' +
+    return '<div ' + claseAb('srow', x.k) + '>' + subHead(x, x.budget != null ? fm(x.gastado) + ' / ' + fm(x.budget) : fm(x.gastado)) +
       barra(x.gastado, x.budget, true) +
       (x.budget != null ? '<div class="foot"><span class="t-' + sst + '">' + restanteTxt(x.gastado, x.budget) + '</span><span class="muted">Excel ' + fm(x.base) + ' + app ' + fm(x.app) + '</span></div>'
-                        : '<div class="foot"><span class="muted">Excel ' + fm(x.base) + ' + app ' + fm(x.app) + '</span><span></span></div>') + '</div>';
+                        : '<div class="foot"><span class="muted">Excel ' + fm(x.base) + ' + app ' + fm(x.app) + '</span><span></span></div>') + entradasSub(x) + '</div>';
   }).join('');
-  return '<div class="grow"><div class="h"><span class="n">' + esc(G.nombre) + '<span class="caret">&rsaquo;</span></span><span class="a num">' + right + '</span></div>' + barra(G.gastado, G.budget) + foot + '<div class="subs">' + subs + '</div></div>';
+  return '<div ' + claseAb('grow', G.g.excel) + '><div class="h"><span class="n">' + esc(G.nombre) + '<span class="caret">&rsaquo;</span></span><span class="a num">' + right + '</span></div>' + barra(G.gastado, G.budget) + foot + '<div class="subs">' + subs + '</div></div>';
 }
 function invRow(G){
   const meta = G.budget, ok = meta != null && G.gastado >= meta;
@@ -1071,8 +1106,8 @@ function invRow(G){
   const right = meta != null ? fm(G.gastado) + ' / meta ' + fm(meta) : fm(G.gastado);
   const foot = meta != null ? '<div class="foot"><span class="' + (ok ? 't-good' : 'muted') + '">' + (ok ? 'Meta cumplida (+' + fm(G.gastado - meta) + ')' : 'Faltan ' + fm(meta - G.gastado) + ' para la meta') + '</span><span class="muted">' + fp(u) + '</span></div>' : '';
   const bar = meta != null ? '<div class="track"><div class="fill ' + (ok ? 'st-good' : 'st-acc') + '" style="width:' + Math.min(100, u * 100).toFixed(2) + '%"></div></div>' : '';
-  const subs = G.subs.map(x => '<div class="srow"><div class="h"><span class="small">' + esc(x.s.excel) + (x.n ? ' <span class="muted tiny">(' + x.n + ' en app)</span>' : '') + '</span><span class="a num">' + fm(x.gastado) + '</span></div><div class="foot"><span class="muted">Excel ' + fm(x.base) + ' + app ' + fm(x.app) + '</span><span></span></div></div>').join('');
-  return '<div class="grow"><div class="h"><span class="n">' + esc(G.nombre) + '<span class="caret">&rsaquo;</span></span><span class="a num">' + right + '</span></div>' + bar + foot + '<div class="subs">' + subs + '</div></div>';
+  const subs = G.subs.map(x => '<div ' + claseAb('srow', x.k) + '>' + subHead(x, fm(x.gastado)) + '<div class="foot"><span class="muted">Excel ' + fm(x.base) + ' + app ' + fm(x.app) + '</span><span></span></div>' + entradasSub(x) + '</div>').join('');
+  return '<div ' + claseAb('grow', G.g.excel) + '><div class="h"><span class="n">' + esc(G.nombre) + '<span class="caret">&rsaquo;</span></span><span class="a num">' + right + '</span></div>' + bar + foot + '<div class="subs">' + subs + '</div></div>';
 }
 /* Plan del mes: que es el colchon, de donde sale y como va el mes contra el */
 function planTabla(R){

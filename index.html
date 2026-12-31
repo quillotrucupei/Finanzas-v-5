@@ -323,7 +323,7 @@ table.t tr.tot td{font-weight:650}
 /* ======================================================================
    Constantes y utilidades
    ====================================================================== */
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 const LOG_N = 15; // entradas que muestra el log de Registrar
 const STORE_KEY = 'finhmi.v1';
 const DATA_SCHEMA = 'finanzas-hmi-data-v1';
@@ -788,6 +788,21 @@ function recPendientes(){
   }
   return out.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.r.nombre.localeCompare(b.r.nombre));
 }
+/* Gastos recurrentes del mes, tu parte: lo confirmado con su monto real (segun su fecha) y lo que
+   falta por confirmar con el monto de la plantilla. No cuenta omitidos, pausados ni ingresos.
+   prop null = compartido sin proporcion definida: sale en la lista pero no suma. */
+function recDelMes(mk){
+  const esGasto = x => { const g = findGroup(x.grupo); return !!g && g.tipo === 'gasto'; };
+  const items = entriesMes(mk).filter(e => e.recId && esGasto(e) && !enBase(e))
+    .map(e => ({ nombre: e.nota || e.sub, fecha: e.fecha, monto: parte(e), ok: true }));
+  for (const r of S.recurrentes || []){
+    if (!r.activo || !recValida(r) || !esGasto(r) || !recToca(r, mk) || recEntrada(r, mk) || S.recOmitidos[recKey(r, mk)]) continue;
+    const prop = propDe(recDivision(r));
+    items.push({ nombre: r.nombre, fecha: recFecha(r, mk), monto: prop == null ? null : r.monto * prop, ok: false });
+  }
+  items.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.nombre.localeCompare(b.nombre));
+  return { items, total: items.reduce((a, x) => a + (x.monto || 0), 0) };
+}
 /* Movimientos del mismo mes y subcategoria registrados a mano (sin plantilla): posible duplicado */
 function recPosiblesDup(r, mk){ return S.entries.filter(e => !e.recId && mkOf(e.fecha) === mk && e.grupo === r.grupo && e.sub === r.sub); }
 function recConfirmar(r, mk, ov){
@@ -1043,6 +1058,7 @@ function renderMes(){
        '</div><div style="height:12px"></div>';
   h += compCard(R);
   h += '<div class="card"><div class="lbl">Gasto acumulado vs ritmo del budget</div><div class="legend"><span><i style="background:var(--s1)"></i>Gastado acumulado</span><span><i class="dash"></i>Ritmo lineal del budget</span></div><div class="chart" id="ch-ritmo"></div>' +
+       (mk <= mkNow() ? ritmoNota(R, mk) : '') +
        (R.baseGastos ? '<div class="tiny muted" style="margin-top:6px">Lo ya registrado en Excel (' + fm(R.baseGastos) + ') no tiene fecha y se muestra en el día 1.</div>' : '') + '</div>';
   h += '<div class="card"><div class="lbl">Por categoría</div>' + R.grupos.filter(G => G.tipo === 'gasto').map(G => grupoRow(G)).join('') + '</div>';
   const inv = R.grupos.filter(G => G.tipo !== 'gasto');
@@ -1136,6 +1152,17 @@ function niceStep(max, n){
   const raw = max / n, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
   return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
 }
+/* Inicio de la linea del budget: recurrentes del mes, sin pasar del budget */
+function ritmoInicio(R, rec){ return Math.max(0, Math.min(rec.total, R.budgetTotal)); }
+function ritmoNota(R, mk){
+  const rec = recDelMes(mk);
+  if (!rec.items.length) return '<div class="tiny muted" style="margin-top:6px">Este mes no tiene gastos recurrentes en la app: la línea del budget empieza en ' + fm(0) + '.</div>';
+  return '<details class="tiny muted" style="margin-top:6px"><summary>La línea del budget empieza en ' + fm(ritmoInicio(R, rec)) + ', el total de tus gastos recurrentes del mes' +
+    (rec.total > R.budgetTotal ? ' (son ' + fm(rec.total) + ', más que el budget)' : '') + '. Ver cuáles</summary>' +
+    '<table class="t calc"><tbody>' + rec.items.map(x => '<tr><td>' + esc(x.nombre) + '<span class="src">' + fechaCorta(x.fecha) + ' · ' +
+      (x.monto == null ? 'falta la proporción compartida, no suma' : x.ok ? 'confirmado, monto real' : 'por confirmar, monto de la plantilla') + '</span></td><td>' + (x.monto == null ? '-' : fm(x.monto)) + '</td></tr>').join('') +
+    '<tr class="tot"><td>Total, tu parte</td><td>' + fm(rec.total) + '</td></tr></tbody></table></details>';
+}
 function chartRitmo(el, R, mk){
   const days = daysIn(mk);
   const last = mk === mkNow() ? +today().slice(8, 10) : (mk < mkNow() ? days : 0);
@@ -1147,19 +1174,20 @@ function chartRitmo(el, R, mk){
     daily[+e.fecha.slice(8, 10)] += parte(e);
   }
   const cum = [R.baseGastos]; for (let d = 1; d <= last; d++) cum[d] = cum[d - 1] + daily[d];
-  const budget = R.budgetTotal;
+  const budget = R.budgetTotal, ini = ritmoInicio(R, recDelMes(mk));
+  const ritmo = d => ini + (budget - ini) * d / days; // recta: recurrentes al inicio, budget al cierre
   const W = 340, H = 196, L = 40, Rm = 10, T = 14, B = 24, iw = W - L - Rm, ih = H - T - B;
   const vmax = Math.max(budget, ...cum, 1) * 1.08;
   const step = niceStep(vmax, 4), top = Math.ceil(vmax / step) * step;
   const x = d => L + iw * d / days, y = v => T + ih * (1 - Math.max(0, v) / top);
-  let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Gasto acumulado del mes contra el ritmo lineal del budget">';
+  let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Gasto acumulado del mes contra el ritmo lineal del budget, que empieza en ' + fm(ini) + '">';
   for (let v = 0; v <= top + 1e-9; v += step) s += '<line class="grid" x1="' + L + '" x2="' + (W - Rm) + '" y1="' + y(v) + '" y2="' + y(v) + '"/><text class="tick" x="' + (L - 6) + '" y="' + (y(v) + 3) + '" text-anchor="end">' + fk(v) + '</text>';
   s += '<line class="axis" x1="' + L + '" x2="' + (W - Rm) + '" y1="' + y(0) + '" y2="' + y(0) + '"/>';
   [1, 8, 15, 22, days].forEach(d => { s += '<text class="tick" x="' + x(d) + '" y="' + (H - 6) + '" text-anchor="middle">' + d + '</text>'; });
-  s += '<path class="ref" d="M' + x(0) + ' ' + y(0) + ' L' + x(days) + ' ' + y(budget) + '"/>';
+  s += '<path class="ref" d="M' + x(0) + ' ' + y(ritmo(0)) + ' L' + x(days) + ' ' + y(budget) + '"/>';
   let p = 'M' + x(0) + ' ' + y(cum[0]); for (let d = 1; d <= last; d++) p += ' L' + x(d) + ' ' + y(cum[d]);
   s += '<path class="l1" d="' + p + '"/>';
-  const ex = x(last), ey = y(cum[last]), paceLast = budget * last / days;
+  const ex = x(last), ey = y(cum[last]), paceLast = ritmo(last);
   s += '<circle class="m1" cx="' + ex + '" cy="' + ey + '" r="4"/>';
   const above = cum[last] >= paceLast;
   const lx = Math.min(ex, W - Rm - 2), anchor = ex > W - 90 ? 'end' : 'start', dx = anchor === 'end' ? -6 : 6;
@@ -1173,7 +1201,7 @@ function chartRitmo(el, R, mk){
     const r = svg.getBoundingClientRect(), sx = (ev.clientX - r.left) * W / r.width;
     const d = Math.max(0, Math.min(last, Math.round((sx - L) / iw * days)));
     xh.setAttribute('x1', x(d)); xh.setAttribute('x2', x(d)); xh.style.display = '';
-    tip.innerHTML = (d === 0 ? 'Base Excel' : 'Día ' + d) + '<br>Acumulado ' + fm(cum[d]) + '<br>Ritmo budget ' + fm(budget * d / days);
+    tip.innerHTML = (d === 0 ? 'Base Excel' : 'Día ' + d) + '<br>Acumulado ' + fm(cum[d]) + '<br>Ritmo budget ' + fm(ritmo(d));
     tip.style.left = Math.max(60, Math.min(r.width - 60, x(d) * r.width / W)) + 'px';
     tip.style.top = (y(cum[d]) * r.height / H - 8) + 'px'; tip.classList.add('on');
   };

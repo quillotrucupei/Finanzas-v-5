@@ -47,6 +47,8 @@ Cada recuadro de arriba (budget, ingreso, disponible final, inversión y vs plan
 
 En "Por categoría", toca una categoría para ver sus subcategorías y toca una subcategoría para ver las entradas que forman su total: fecha, comentario, tu parte y estado. Toca una entrada para ver su detalle, editarla o borrarla. Lo que vino del histórico de Excel sale como una sola línea, porque la configuración trae el total por mes y no cada movimiento.
 
+En la gráfica "Gasto acumulado vs ritmo del budget", la línea del budget empieza en el total de tus gastos recurrentes del mes (tu parte) y sube en línea recta hasta el budget total el último día. Lo confirmado cuenta con su monto real y lo que falta por confirmar, con el monto de la plantilla; lo omitido y lo pausado no cuentan. Debajo de la gráfica, "Ver cuáles" abre la lista. Si el mes no tiene recurrentes en la app, la línea empieza en 0.
+
 Dashboard_Mes de Finanzas_DB tiene las comparativas y el plan del mes (filas 64 a 88) con fórmulas.
 
 ### Gastos recurrentes

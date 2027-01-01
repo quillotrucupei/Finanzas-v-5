@@ -59,7 +59,11 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0}
 body{background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;
-  padding:env(safe-area-inset-top) 0 calc(76px + env(safe-area-inset-bottom));min-height:100vh;overflow-x:hidden}
+  position:fixed;inset:0;display:flex;flex-direction:column;overflow:hidden}
+/* La pagina no se desplaza: solo #scroll. Asi la barra de abajo no depende de position:fixed,
+   que en iPhone se queda a media pantalla al volver del selector de archivos o del teclado. */
+#scroll{flex:1 1 auto;min-height:0;overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain;
+  padding-top:env(safe-area-inset-top)}
 button,input,select{font:inherit;color:inherit}
 h1,h2,h3{margin:0;font-weight:650;letter-spacing:-.01em}
 .wrap{max-width:560px;margin:0 auto;padding:12px 16px 24px}
@@ -132,7 +136,7 @@ button.sec.full{width:100%;margin-top:8px}
 button.link{border:0;background:none;color:var(--accent);font-weight:600;padding:6px 0;cursor:pointer}
 button.danger{color:var(--crit-text)}
 /* tabs */
-nav.tabs{position:fixed;left:0;right:0;bottom:0;background:color-mix(in srgb, var(--surface) 92%, transparent);
+nav.tabs{flex:none;position:relative;background:color-mix(in srgb, var(--surface) 92%, transparent);
   backdrop-filter:saturate(1.4) blur(14px);-webkit-backdrop-filter:saturate(1.4) blur(14px);
   border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:6px 4px calc(6px + env(safe-area-inset-bottom));z-index:20}
 nav.tabs button{border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;color:var(--ink-3);padding:4px 6px;min-width:58px;cursor:pointer}
@@ -248,6 +252,7 @@ table.t tr.tot td{font-weight:650}
 </style>
 </head>
 <body>
+<div id="scroll">
 <header class="top">
   <div><h1 id="hdr-title">Finanzas</h1><div class="sub" id="hdr-sub"></div></div>
 </header>
@@ -304,6 +309,7 @@ table.t tr.tot td{font-weight:650}
   <!-- AJUSTES -->
   <section class="tab" id="tab-aj" aria-label="Ajustes"></section>
 </main>
+</div>
 
 <nav class="tabs" role="tablist">
   <button role="tab" data-tab="reg" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>Registrar</button>
@@ -323,7 +329,7 @@ table.t tr.tot td{font-weight:650}
 /* ======================================================================
    Constantes y utilidades
    ====================================================================== */
-const VERSION = '1.6.0';
+const VERSION = '1.6.1';
 const LOG_N = 15; // entradas que muestra el log de Registrar
 const STORE_KEY = 'finhmi.v1';
 const DATA_SCHEMA = 'finanzas-hmi-data-v1';
@@ -539,8 +545,18 @@ function setTab(t){
   $$('nav.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
   $$('section.tab').forEach(s => s.classList.toggle('on', s.id === 'tab-' + t));
   render();
-  window.scrollTo(0, 0);
+  $('#scroll').scrollTop = 0;
 }
+/* iPhone puede dejar la pagina corrida tras el teclado o el selector de archivos: se devuelve a su sitio */
+function fijarPagina(){
+  const a = document.activeElement;
+  if (a && a.matches('input:not([type=checkbox]):not([type=file]),select,textarea')) return; // teclado abierto
+  if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
+}
+document.addEventListener('focusout', () => setTimeout(fijarPagina, 100));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) fijarPagina(); });
+window.addEventListener('focus', fijarPagina);
+if (window.visualViewport) visualViewport.addEventListener('resize', fijarPagina);
 $$('nav.tabs button').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
 
 let toastTimer = null;
@@ -736,7 +752,7 @@ $('#btn-save').addEventListener('click', () => {
   toast(e.sub + ' ' + fm(parte(e)) + ' guardado', 'Deshacer', () => {
     S.entries = S.entries.filter(x => x.id !== e.id); save(); render(); toast('Entrada eliminada');
   });
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  $('#scroll').scrollTo({ top: 0, behavior: 'smooth' });
 });
 function editarEntrada(id){
   const e = S.entries.find(x => x.id === id); if (!e) return;
@@ -1821,6 +1837,7 @@ function restaurarRespaldoArchivo(txt){
 }
 
 function validarConfig(c){
+  if (c && c.schema === BACKUP_SCHEMA) return 'Ese archivo es un respaldo, no la configuración. Elige el archivo Config_App, o usa Restaurar desde respaldo.';
   if (!c || (c.schema !== CONFIG_SCHEMA && c.schema !== CONFIG_SCHEMA_V2)) return 'No es un archivo de configuración (schema ' + (c && c.schema) + ').';
   if (!Array.isArray(c.grupos) || !c.grupos.length) return 'La configuración no trae categorías.';
   for (const g of c.grupos){
